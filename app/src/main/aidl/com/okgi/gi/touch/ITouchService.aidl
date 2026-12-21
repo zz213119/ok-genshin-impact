@@ -5,15 +5,15 @@ import com.okgi.gi.touch.ScreenSize;
 import com.okgi.gi.touch.TouchPacket;
 
 interface ITouchService {
-    void destroy() = 16777114;
+    void destroy();
 
-    boolean injectTouch(in TouchPacket packet) = 16777115;
+    boolean injectTouch(in TouchPacket packet);
 
-    ScreenSize getScreenSize() = 16777116;
+    ScreenSize getScreenSize();
 
-    boolean captureFrame(String path) = 16777117;
+    boolean captureFrame(String path);
 
-    String shell(String command) = 16777118;
+    String shell(String command);
 
-    int getDisplayId() = 16777119;
+    int getDisplayId();
 }
