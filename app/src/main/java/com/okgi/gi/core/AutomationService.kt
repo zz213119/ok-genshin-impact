@@ -61,7 +61,11 @@ class AutomationService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 TaskRunner.stop()
-                updateNotification("正在停止", "等待当前动作结束")
+                if (TaskRunner.running) {
+                    updateNotification("正在停止", "等待当前动作结束")
+                } else {
+                    stopSelf()
+                }
                 return START_NOT_STICKY
             }
             else -> {
@@ -84,7 +88,7 @@ class AutomationService : Service() {
                 }, "okgi-runner").start()
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {

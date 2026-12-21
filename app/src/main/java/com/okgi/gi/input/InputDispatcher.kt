@@ -23,6 +23,12 @@ object InputDispatcher {
     private var lastDownTime = 0L
 
     fun tap(x: Float, y: Float, holdMs: Long = 40): Boolean {
+        if (ShizukuBridge.touchService() == null) {
+            // 纯 root 模式：没有原始触摸注入，用原地 swipe 模拟点击
+            val px = x.toInt()
+            val py = y.toInt()
+            return runShell("input swipe $px $py $px $py ${holdMs.coerceAtLeast(10)}")
+        }
         val ok = down(x, y)
         if (!ok) return false
         Thread.sleep(holdMs.coerceAtLeast(10))
@@ -137,41 +143,16 @@ object InputDispatcher {
         return runShell("input swipe ${x.toInt()} ${y.toInt()} ${x.toInt()} ${y.toInt()} $durationMs")
     }
 
-    fun keyEvent(keyCode: Int): Boolean {
-        val svc = ShizukuBridge.touchService()
-        if (svc != null) {
-            return try {
-                val imClass = Class.forName("android.hardware.input.InputManager")
-                val im = imClass.getMethod("getInstance").invoke(null)
-                val keyDownClass = Class.forName("android.view.KeyEvent")
-                val ctor = keyDownClass.getConstructor(
-                    Long::class.javaPrimitiveType,
-                    Long::class.javaPrimitiveType,
-                    Int::class.javaPrimitiveType,
-                    Int::class.javaPrimitiveType
-                )
-                val now = SystemClock.uptimeMillis()
-                val down = ctor.newInstance(now, now, 0, keyCode)
-                val up = ctor.newInstance(now, now + 10, 1, keyCode)
-                val m = imClass.getMethod(
-                    "injectInputEvent",
-                    Class.forName("android.view.InputEvent"),
-                    Int::class.javaPrimitiveType
-                )
-                m.invoke(im, down, 0)
-                m.invoke(im, up, 0)
-                true
-            } catch (t: Throwable) {
-                LogBus.w("Input", "keyEvent via shizuku failed: ${t.javaClass.simpleName}")
-                false
-            }
-        }
-        return runShell("input keyevent $keyCode")
-    }
+    /** 应用进程没有 INJECT_EVENTS 权限，按键一律走特权 shell */
+    fun keyEvent(keyCode: Int): Boolean = runShell("input keyevent $keyCode")
 
     private fun runShell(cmd: String): Boolean {
+        if (ShizukuBridge.touchService() == null && !ShizukuBridge.suAvailable) {
+            LogBus.w("Input", "no injection backend available")
+            return false
+        }
         val out = ShizukuBridge.shell(cmd)
-        LogBus.d("Input", "shell: $cmd -> ${out.take(120)}")
-        return out.isNotEmpty() || ShizukuBridge.mode != ShizukuBridge.Mode.NONE
+        if (out.isNotBlank()) LogBus.d("Input", "shell: $cmd -> ${out.take(120)}")
+        return true
     }
 }

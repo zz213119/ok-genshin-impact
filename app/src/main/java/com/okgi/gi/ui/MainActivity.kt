@@ -112,18 +112,16 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         binding.btnRefresh.setOnClickListener { refreshState() }
 
         binding.btnGrant.setOnClickListener {
-            if (ShizukuBridge.isShizukuAlive()) {
-                if (ShizukuBridge.hasShizukuPermission()) {
-                    connectBackend()
-                } else {
-                    ShizukuBridge.requestShizukuPermission(1001)
-                }
-            } else if (ShizukuBridge.detectSu()) {
-                connectBackend()
+            if (ShizukuBridge.isShizukuAlive() && !ShizukuBridge.hasShizukuPermission()) {
+                ShizukuBridge.requestShizukuPermission(1001)
             } else {
-                toast("请先启动 Shizuku 服务，或用 root 授权")
+                connectBackend()
             }
-            refreshState()
+        }
+
+        // 录屏路径缺少 mediaProjection 前台服务，Android 14+ 会崩溃，先隐藏
+        if (Build.VERSION.SDK_INT >= 34) {
+            binding.btnProjection.visibility = android.view.View.GONE
         }
 
         binding.btnProjection.setOnClickListener {
@@ -132,21 +130,11 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         }
 
         binding.btnStart.setOnClickListener {
-            val d = device
-            if (d == null) {
-                toast("设备层未就绪")
-                return@setOnClickListener
+            withBackend {
+                val intent = Intent(this, AutomationService::class.java)
+                ContextCompat.startForegroundService(this, intent)
+                appendLog("一条龙已启动")
             }
-            if (!d.yoloReady()) d.prepareYolo()
-            if (!d.ocrReady()) d.prepareOcr()
-            if (!TemplateLibrary.isLoaded()) d.prepareTemplates()
-            if (!d.usePrivilegedShell() && !d.useProjection()) {
-                toast("需要 Shizuku / root，或先授权录屏")
-                return@setOnClickListener
-            }
-            val intent = Intent(this, AutomationService::class.java)
-            ContextCompat.startForegroundService(this, intent)
-            appendLog("一条龙已启动")
         }
 
         binding.btnStop.setOnClickListener {
@@ -171,9 +159,13 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
                 toast("设备层未就绪")
                 return@setOnClickListener
             }
-            val path = "${getExternalFilesDir("shots")?.absolutePath ?: cacheDir.absolutePath}/shot_${System.currentTimeMillis()}.png"
-            val ok = d.grabToFile(path)
-            appendLog(if (ok) "截图已保存：$path" else "截图失败（需 Shizuku/root 或录屏授权）")
+            Thread({
+                d.launchGame()
+                Thread.sleep(5000)
+                val path = shotPath()
+                val ok = d.grabToFile(path)
+                appendLog(if (ok) "截图已保存：$path" else "截图失败（需 Shizuku/root）")
+            }, "okgi-shot").start()
         }
 
         binding.btnSettings.setOnClickListener {
@@ -183,109 +175,92 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         binding.btnTest.setOnClickListener {
             val d = device ?: return@setOnClickListener
             Thread({
-                appendLog("=== 自检开始 ===")
+                appendLog("=== 自检开始：切到游戏，6 秒后截图 ===")
+                if (ShizukuBridge.connect() == ShizukuBridge.Mode.NONE) {
+                    appendLog("  失败：没有 Shizuku / root")
+                    return@Thread
+                }
+                d.usePrivilegedShell()
+                d.launchGame()
+                Thread.sleep(6000)
 
-                appendLog("[1/4] 抓帧")
+                val path = shotPath()
                 val f = d.grabFrame()
                 if (f == null) {
                     appendLog("  失败：无法抓帧")
                     return@Thread
                 }
                 appendLog("  帧 ${f.width}x${f.height}")
+                if (org.opencv.imgcodecs.Imgcodecs.imwrite(path, f.mat)) appendLog("  截图：$path")
 
-                appendLog("[2/4] 模板库")
-                if (!TemplateLibrary.isLoaded()) d.prepareTemplates()
-                val names = TemplateLibrary.names()
-                appendLog("  已加载 ${names.size} 个，参考系 ${TemplateLibrary.refWidth}x${TemplateLibrary.refHeight}")
-                if (names.isEmpty()) {
-                    appendLog("  模板为空，终止")
+                if (!d.prepareOcr()) {
+                    appendLog("  OCR 加载失败")
                     f.release()
                     return@Thread
                 }
-
-                appendLog("[3/4] 全模板匹配（阈值取自交叉验证）")
-                var hit = 0
-                val matched = ArrayList<String>()
-                for (n in names) {
-                    val th = TemplateLibrary.thresholdOf(n)
-                    val m = TemplateLibrary.match(f, n, th)
-                    if (m != null) {
-                        hit++
-                        matched.add(n)
-                        val sc = "%.3f".format(m.score)
-                        val t2 = "%.2f".format(th)
-                        appendLog("  命中 $n score=$sc th=$t2 ref=(${m.x},${m.y}) real=(${m.realCenterX()},${m.realCenterY()})")
-                    }
-                }
-                if (hit == 0) {
-                    appendLog("  无模板命中：画面不在已知界面")
-                } else {
-                    appendLog("  命中 $hit / ${names.size}")
-                    val multi = ArrayList<String>()
-                    for (n in matched) {
-                        val all = TemplateLibrary.matchAll(f, n, TemplateLibrary.thresholdOf(n))
-                        if (all.size > 1) multi.add("$n x${all.size}")
-                    }
-                    if (multi.isNotEmpty()) appendLog("  同帧多命中：${multi.joinToString(", ")}")
-                }
-
-                appendLog("[4/4] OCR")
-                if (!d.ocrReady()) d.prepareOcr()
                 val texts = d.recognize(f)
-                appendLog("  识别到 ${texts.size} 行")
-                texts.take(12).forEach {
-                    val s2 = "%.2f".format(it.score)
-                    appendLog("    [$s2] ${it.text}")
+                appendLog("  识别到 ${texts.size} 行（文字 @ 屏幕比例）")
+                texts.forEach {
+                    val rx = "%.3f".format(it.centerX().toFloat() / f.width)
+                    val ry = "%.3f".format(it.centerY().toFloat() / f.height)
+                    appendLog("    ${it.text} @ $rx,$ry")
                 }
-
-                appendLog("--- 触控自检（点击画面中心）---")
-                val cx = f.width / 2f
-                val cy = f.height / 2f
-                val ok = InputDispatcher.tap(cx, cy, 40)
-                appendLog("  tap 返回 $ok @(${cx.toInt()},${cy.toInt()})")
-
                 f.release()
                 appendLog("=== 自检结束 ===")
             }, "okgi-selftest").start()
         }
     }
 
-    private fun runSingle(label: String, factory: (DeviceController) -> com.okgi.gi.task.BaseTask) {
+    private fun shotPath(): String {
+        val dir = getExternalFilesDir("shots")?.absolutePath ?: cacheDir.absolutePath
+        return "$dir/shot_${System.currentTimeMillis()}.png"
+    }
+
+    /** 在后台线程连接后端（主线程等待会死锁），成功后回到主线程执行 */
+    private fun withBackend(onReady: (DeviceController) -> Unit) {
         val d = device
         if (d == null) {
             toast("设备层未就绪")
             return
         }
-        if (!d.yoloReady()) d.prepareYolo()
-        if (!TemplateLibrary.isLoaded()) d.prepareTemplates()
-        if (!d.usePrivilegedShell() && !d.useProjection()) {
-            toast("需要 Shizuku / root，或先授权录屏")
-            return
-        }
-        appendLog("单任务启动：$label")
         Thread({
-            TaskRunner.runSingle(d, factory(d), object : TaskRunner.Callback {
-                override fun onProgress(taskName: String, progress: Int, text: String) {
-                    runOnUiThread { binding.tvStatus.text = "$taskName $progress% $text" }
-                }
+            val ok = d.usePrivilegedShell()
+            runOnUiThread {
+                refreshState()
+                if (ok) onReady(d) else toast("需要 Shizuku 或 root")
+            }
+        }, "okgi-connect").start()
+    }
 
-                override fun onLog(msg: String) {
-                    appendLog(msg)
-                }
+    private fun runSingle(label: String, factory: (DeviceController) -> com.okgi.gi.task.BaseTask) {
+        withBackend { d ->
+            appendLog("单任务启动：$label")
+            Thread({
+                TaskRunner.runSingle(d, factory(d), object : TaskRunner.Callback {
+                    override fun onProgress(taskName: String, progress: Int, text: String) {
+                        runOnUiThread { binding.tvStatus.text = "$taskName $progress% $text" }
+                    }
 
-                override fun onFinish(success: Boolean, summary: String) {
-                    appendLog("[$label] 结束 success=$success $summary")
-                    runOnUiThread { binding.tvStatus.text = summary }
-                }
-            })
-        }, "okgi-single").start()
+                    override fun onLog(msg: String) {
+                        appendLog(msg)
+                    }
+
+                    override fun onFinish(success: Boolean, summary: String) {
+                        appendLog("[$label] 结束 success=$success $summary")
+                        runOnUiThread { binding.tvStatus.text = summary }
+                    }
+                })
+            }, "okgi-single").start()
+        }
     }
 
     private fun connectBackend() {
         val d = device ?: DeviceController(this).also { device = it }
-        if (!d.yoloReady()) d.prepareYolo()
-        val ok = d.usePrivilegedShell()
-        appendLog(if (ok) "后端已连接：${d.backend} 屏幕 ${InputDispatcher.screenWidth}x${InputDispatcher.screenHeight}" else "后端连接失败")
+        Thread({
+            val ok = d.usePrivilegedShell()
+            appendLog(if (ok) "后端已连接：${d.backend} 屏幕 ${InputDispatcher.screenWidth}x${InputDispatcher.screenHeight}" else "后端连接失败")
+            runOnUiThread { refreshState() }
+        }, "okgi-connect").start()
     }
 
     private fun refreshState() {
@@ -296,11 +271,11 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         val d = device!!
         val alive = ShizukuBridge.isShizukuAlive()
         val perm = ShizukuBridge.hasShizukuPermission()
-        val su = ShizukuBridge.detectSu()
+        val su = ShizukuBridge.suAvailable
         val sb = StringBuilder()
         sb.appendLine("Shizuku 服务：${if (alive) "已连接" else "未运行"}")
         sb.appendLine("Shizuku 授权：${if (perm) "已授权" else "未授权"}")
-        sb.appendLine("root su：${if (su) "可用" else "不可用"}")
+        sb.appendLine("root su：${if (su) "可用" else "未启用"}")
         sb.appendLine("后端：${d.backend}")
         sb.appendLine("录屏：${if (d.projection.isReady()) "已就绪" else "未授权"}")
         sb.appendLine("模板：${TemplateLibrary.names().size} 个 / YOLO：${if (d.yoloReady()) "已加载" else "未加载"}")

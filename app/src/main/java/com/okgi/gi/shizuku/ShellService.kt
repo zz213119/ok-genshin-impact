@@ -12,8 +12,9 @@ import androidx.annotation.Keep
 import com.okgi.gi.touch.ITouchService
 import com.okgi.gi.touch.ScreenSize
 import com.okgi.gi.touch.TouchPacket
-import java.io.File
+import android.os.ParcelFileDescriptor
 import java.lang.reflect.Method
+import kotlin.concurrent.thread
 
 /**
  * 运行在 Shizuku 用户服务进程（shell uid 2000 或 root uid 0）中的实现。
@@ -33,7 +34,6 @@ class ShellService : ITouchService.Stub {
         initInput()
     }
 
-    private var displayId = Display.DEFAULT_DISPLAY
     private var inputManager: Any? = null
     private var injectMethod: Method? = null
     private var appContext: Context? = null
@@ -47,14 +47,16 @@ class ShellService : ITouchService.Stub {
 
     private fun initInput() {
         try {
-            val imClass = Class.forName("android.hardware.input.InputManager")
-            inputManager = runCatching { imClass.getMethod("getInstance").invoke(null) }.getOrNull()
-            injectMethod = imClass.getMethod(
+            // Android 14 起注入接口移到了 InputManagerGlobal
+            val cls = runCatching { Class.forName("android.hardware.input.InputManagerGlobal") }
+                .getOrElse { Class.forName("android.hardware.input.InputManager") }
+            inputManager = cls.getDeclaredMethod("getInstance").invoke(null)
+            injectMethod = cls.getMethod(
                 "injectInputEvent",
                 InputEvent::class.java,
                 Int::class.javaPrimitiveType
             )
-            log("input manager ready")
+            log("input manager ready: ${cls.simpleName}")
         } catch (t: Throwable) {
             log("input manager unavailable: ${t.javaClass.simpleName} ${t.message}")
         }
@@ -64,8 +66,6 @@ class ShellService : ITouchService.Stub {
         log("destroy")
         System.exit(0)
     }
-
-    override fun getDisplayId(): Int = displayId
 
     override fun injectTouch(packet: TouchPacket): Boolean {
         val m = injectMethod ?: return false
@@ -141,33 +141,25 @@ class ShellService : ITouchService.Stub {
         }
     }
 
-    override fun captureFrame(path: String): Boolean {
+    override fun capture(): ParcelFileDescriptor? {
         return try {
-            val f = File(path)
-            f.parentFile?.mkdirs()
-            val code = exec("screencap -p '$path'")
-            if (code != 0 || !f.exists() || f.length() < 1024L) {
-                val code2 = exec("su -c 'screencap -p $path'")
-                if (code2 != 0 || !f.exists() || f.length() < 1024L) {
-                    log("captureFrame failed code=$code")
-                    return false
+            val pipe = ParcelFileDescriptor.createPipe()
+            val proc = ProcessBuilder("screencap").start()
+            thread(name = "okgi-screencap") {
+                try {
+                    ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { out ->
+                        proc.inputStream.use { it.copyTo(out, 1 shl 16) }
+                    }
+                    proc.waitFor()
+                } catch (t: Throwable) {
+                    log("screencap pipe failed: ${t.message}")
+                    proc.destroy()
                 }
             }
-            true
+            pipe[0]
         } catch (t: Throwable) {
-            log("captureFrame exception: ${t.javaClass.simpleName} ${t.message}")
-            false
-        }
-    }
-
-    private fun exec(cmd: String): Int {
-        return try {
-            val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
-            p.inputStream.bufferedReader().readText()
-            p.waitFor()
-            p.exitValue()
-        } catch (t: Throwable) {
-            -1
+            log("capture failed: ${t.javaClass.simpleName} ${t.message}")
+            null
         }
     }
 

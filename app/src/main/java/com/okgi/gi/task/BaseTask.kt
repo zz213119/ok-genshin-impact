@@ -1,19 +1,20 @@
 package com.okgi.gi.task
 
 import com.okgi.gi.core.DeviceController
-import com.okgi.gi.core.Frame
 import com.okgi.gi.core.GiConfig
 import com.okgi.gi.core.LogBus
+import com.okgi.gi.core.Region
 import com.okgi.gi.input.InputDispatcher
-import com.okgi.gi.vision.TemplateAlias
-import com.okgi.gi.vision.TemplateLibrary
-import com.okgi.gi.vision.TemplateMatch
+import com.okgi.gi.shizuku.ShizukuBridge
+import com.okgi.gi.vision.OcrResult
 import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * 任务基类。原则：按钮一律 OCR 找到文字再点，找不到就不点。
+ */
 abstract class BaseTask(protected val device: DeviceController) {
 
     open val name: String = javaClass.simpleName
-    open val steps: Int = 0
 
     @Volatile
     var progress: Int = 0
@@ -22,17 +23,18 @@ abstract class BaseTask(protected val device: DeviceController) {
     @Volatile
     var statusText: String = ""
 
+    /** 嵌套任务跟随父任务一起取消 */
+    var parent: BaseTask? = null
+
     private val cancelled = AtomicBoolean(false)
 
     protected val cfg: GiConfig get() = GiConfig.get()
-    protected val threshold: Double get() = cfg.templateThreshold
-    protected val clickDelay: Long get() = cfg.clickDelayMs.toLong()
 
     fun cancel() {
         cancelled.set(true)
     }
 
-    fun isCancelled(): Boolean = cancelled.get()
+    fun isCancelled(): Boolean = cancelled.get() || parent?.isCancelled() == true
 
     abstract fun run()
 
@@ -42,70 +44,67 @@ abstract class BaseTask(protected val device: DeviceController) {
 
     protected fun sleep(ms: Long) {
         val deadline = System.currentTimeMillis() + ms
-        while (System.currentTimeMillis() < deadline) {
-            if (cancelled.get()) return
-            Thread.sleep(minOf(50L, deadline - System.currentTimeMillis()).coerceAtLeast(1))
+        while (!isCancelled()) {
+            val left = deadline - System.currentTimeMillis()
+            if (left <= 0) return
+            Thread.sleep(minOf(50L, left))
         }
     }
 
-    protected fun frame(): Frame? {
-        var f: Frame? = null
-        repeat(3) {
-            f = device.grabFrame()
-            if (f != null) return f!!
-            Thread.sleep(120)
-        }
-        return f
-    }
-
-    /** 把旧模板名解析到当前模板集；无对应物时返回 null（调用方跳过）。 */
-    protected fun resolveName(template: String): String? = TemplateAlias.resolve(template)
-
-    protected fun find(frame: Frame, template: String, th: Double = -1.0): TemplateMatch? {
-        val real = resolveName(template) ?: return null
-        return TemplateLibrary.match(frame, real, th)
-    }
-
-    /** 点击匹配框中心。match 内部带帧尺寸，会自动换算回真实分辨率。 */
-    protected fun click(match: TemplateMatch): Boolean {
-        return InputDispatcher.tap(match.realCenterX().toFloat(), match.realCenterY().toFloat(), 45)
-    }
-
-    protected fun clickTemplate(template: String, timeoutMs: Long = 2000, th: Double = -1.0): Boolean {
-        if (!TemplateAlias.has(template)) return false
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (cancelled.get()) return false
-            val f = device.grabFrame() ?: continue
-            val m = find(f, template, th)
-            f.release()
-            if (m != null) {
-                click(m)
-                sleep(clickDelay)
-                return true
+    /** 当前画面里第一个包含任一关键字、且不含排除词的文本 */
+    protected fun findText(
+        vararg keys: String,
+        region: Region = Region.FULL,
+        exclude: List<String> = emptyList()
+    ): OcrResult? {
+        val lines = device.readText(region)
+        for (key in keys) {
+            val hit = lines.firstOrNull { line ->
+                val text = line.text.filterNot { it.isWhitespace() }
+                text.contains(key) && exclude.none { text.contains(it) }
             }
-            Thread.sleep(150)
+            if (hit != null) return hit
         }
-        return false
+        return null
     }
 
-    protected fun exists(template: String, th: Double = -1.0): Boolean {
-        if (!TemplateAlias.has(template)) return false
-        val f = device.grabFrame() ?: return false
-        val r = find(f, template, th)
-        f.release()
-        return r != null
-    }
-
-    protected fun waitGone(template: String, timeoutMs: Long, th: Double = -1.0): Boolean {
-        if (!TemplateAlias.has(template)) return true
+    protected fun waitText(
+        vararg keys: String,
+        region: Region = Region.FULL,
+        exclude: List<String> = emptyList(),
+        timeoutMs: Long = 4000
+    ): OcrResult? {
         val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (cancelled.get()) return false
-            if (!exists(template, th)) return true
-            sleep(200)
+        while (!isCancelled()) {
+            val hit = findText(*keys, region = region, exclude = exclude)
+            if (hit != null) return hit
+            if (System.currentTimeMillis() >= deadline) break
+            sleep(300)
         }
-        return false
+        return null
+    }
+
+    protected fun tap(hit: OcrResult) {
+        if (isCancelled()) return
+        InputDispatcher.tap(hit.centerX().toFloat(), hit.centerY().toFloat(), 45)
+        sleep(cfg.clickDelayMs.toLong())
+    }
+
+    protected fun tapText(
+        vararg keys: String,
+        region: Region = Region.FULL,
+        exclude: List<String> = emptyList(),
+        timeoutMs: Long = 4000
+    ): Boolean {
+        val hit = waitText(*keys, region = region, exclude = exclude, timeoutMs = timeoutMs) ?: return false
+        tap(hit)
+        return !isCancelled()
+    }
+
+    /** 按屏幕比例点击，仅用于没有文字的固定图标 */
+    protected fun tapRatio(rx: Float, ry: Float, holdMs: Long = 45) {
+        if (isCancelled()) return
+        InputDispatcher.tap(InputDispatcher.screenWidth * rx, InputDispatcher.screenHeight * ry, holdMs)
     }
 
     protected fun update(progress: Int, text: String) {
@@ -115,9 +114,9 @@ abstract class BaseTask(protected val device: DeviceController) {
     }
 
     protected fun requirePrivileged(): Boolean {
-        if (com.okgi.gi.shizuku.ShizukuBridge.touchService() != null) return true
-        if (com.okgi.gi.shizuku.ShizukuBridge.suAvailable) return true
+        if (ShizukuBridge.touchService() != null || ShizukuBridge.suAvailable) return true
         warn("需要 Shizuku 或 root 才能注入点击")
+        statusText = "缺少 Shizuku / root"
         return false
     }
 }

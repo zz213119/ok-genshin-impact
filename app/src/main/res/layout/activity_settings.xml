@@ -103,7 +103,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="使用双倍树脂"
+            android:text="领奖用浓缩树脂"
             android:textColor="#B0BEC5" />
 
         <CheckBox

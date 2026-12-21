@@ -1,13 +1,17 @@
 package com.okgi.gi.core
 
 import android.content.Context
+import android.content.Intent
+import android.os.ParcelFileDescriptor
 import com.okgi.gi.capture.ProjectionCapture
 import com.okgi.gi.input.InputDispatcher
 import com.okgi.gi.shizuku.ShizukuBridge
 import com.okgi.gi.vision.TemplateLibrary
 import com.okgi.gi.vision.OcrEngine
+import com.okgi.gi.vision.OcrResult
 import com.okgi.gi.vision.YoloDetector
-import java.io.File
+import org.opencv.core.Rect
+import org.opencv.imgcodecs.Imgcodecs
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -50,8 +54,6 @@ class DeviceController(private val context: Context) {
         InputDispatcher.screenHeight = h
         LogBus.i("Device", "frame size synced -> ${w}x${h}")
     }
-
-    private val cacheDir: File by lazy { File(context.cacheDir, "frames").also { it.mkdirs() } }
 
     fun prepareTemplates() {
         TemplateLibrary.load()
@@ -103,38 +105,73 @@ class DeviceController(private val context: Context) {
         return true
     }
 
-    fun grabFrame(): Frame? {
+    private fun privilegedCapture(): Frame? = runCatching {
         val svc = ShizukuBridge.touchService()
-        if ((backend == Backend.SHIZUKU_SHELL || backend == Backend.ROOT_SHELL) && svc != null) {
-            val f = File(cacheDir, "cap.png")
-            if (f.exists()) f.delete()
-            val ok = runCatching { svc.captureFrame(f.absolutePath) }.getOrDefault(false)
-            if (ok && f.exists() && f.length() > 1024) {
-                val bmp = android.graphics.BitmapFactory.decodeFile(f.absolutePath)
-                if (bmp != null) {
-                    syncSize(bmp.width, bmp.height)
-                    val frame = Frame.fromBitmap(bmp)
-                    bmp.recycle()
-                    return frame
-                }
+        val bytes = when {
+            svc != null -> svc.capture()?.let { fd ->
+                ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
             }
+            backend == Backend.ROOT_SHELL -> {
+                val proc = ProcessBuilder("su", "-c", "screencap").start()
+                val data = proc.inputStream.use { it.readBytes() }
+                proc.waitFor()
+                data
+            }
+            else -> null
         }
-        if (projection.isReady()) {
-            val pf = projection.grabFrame()
-            if (pf != null) syncSize(pf.width, pf.height)
-            return pf
-        }
-        return null
+        bytes?.let { RawScreencap.decode(it) }
+    }.onFailure { LogBus.w("Device", "截图失败: ${it.message}") }.getOrNull()
+
+    fun grabFrame(): Frame? {
+        val frame = privilegedCapture() ?: if (projection.isReady()) projection.grabFrame() else null
+        if (frame != null) syncSize(frame.width, frame.height)
+        return frame
     }
 
     fun grabToFile(path: String): Boolean {
-        val svc = ShizukuBridge.touchService()
-        if ((backend == Backend.SHIZUKU_SHELL || backend == Backend.ROOT_SHELL) && svc != null) {
-            val ok = runCatching { svc.captureFrame(path) }.getOrDefault(false)
-            if (ok && File(path).length() > 1024) return true
+        val frame = grabFrame() ?: return false
+        val ok = Imgcodecs.imwrite(path, frame.mat)
+        frame.release()
+        return ok
+    }
+
+    /** OCR 读屏；region 为相对屏幕的比例区域 */
+    fun readText(region: Region = Region.FULL): List<OcrResult> {
+        val frame = grabFrame() ?: return emptyList()
+        return try {
+            if (region == Region.FULL) {
+                ocr.recognize(frame)
+            } else {
+                val x = (frame.width * region.left).toInt().coerceIn(0, frame.width - 1)
+                val y = (frame.height * region.top).toInt().coerceIn(0, frame.height - 1)
+                val w = (frame.width * (region.right - region.left)).toInt().coerceIn(1, frame.width - x)
+                val h = (frame.height * (region.bottom - region.top)).toInt().coerceIn(1, frame.height - y)
+                ocr.recognizeRegion(frame, Rect(x, y, w, h))
+            }
+        } finally {
+            frame.release()
         }
-        if (projection.isReady()) return projection.grabToFile(path)
+    }
+
+    private val gamePackages: List<String>
+        get() = listOf(GiConfig.get().gamePackage, "com.miHoYo.Yuanshen", "com.miHoYo.ys").distinct()
+
+    /** 把游戏切到前台 */
+    fun launchGame(): Boolean {
+        for (pkg in gamePackages) {
+            val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: continue
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            return runCatching { context.startActivity(intent) }.isSuccess
+        }
+        LogBus.w("Device", "没找到已安装的游戏")
         return false
+    }
+
+    /** 读不到焦点窗口时按“在前台”处理 */
+    fun gameInForeground(): Boolean {
+        val out = ShizukuBridge.shell("dumpsys window | grep mCurrentFocus")
+        if (!out.contains("mCurrentFocus")) return true
+        return gamePackages.any { out.contains(it) }
     }
 
     fun detectTree(frame: Frame) = if (yolo.isReady) yolo.detect(frame) else emptyList()

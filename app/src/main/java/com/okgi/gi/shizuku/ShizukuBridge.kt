@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
+import android.os.Looper
 import com.okgi.gi.BuildConfig
 import com.okgi.gi.core.LogBus
 import com.okgi.gi.touch.ITouchService
@@ -29,7 +30,7 @@ object ShizukuBridge {
         private set
 
     private val bounded = AtomicBoolean(false)
-    private val version = AtomicInteger(1)
+    private val version = AtomicInteger(2)
     private var latch: CountDownLatch = CountDownLatch(1)
 
     private val userServiceArgs: Shizuku.UserServiceArgs by lazy {
@@ -51,6 +52,7 @@ object ShizukuBridge {
         override fun onServiceDisconnected(name: ComponentName?) {
             LogBus.w("Shizuku", "user service disconnected")
             service = null
+            mode = Mode.NONE
         }
     }
 
@@ -69,34 +71,34 @@ object ShizukuBridge {
         true
     }.getOrDefault(false)
 
+    /** 实际执行一次 su 验证（KernelSU 不暴露 su 文件），会阻塞，不要在主线程调用 */
     fun detectSu(): Boolean {
-        val paths = listOf(
-            "/system/bin/su", "/system/xbin/su", "/sbin/su", "/su/bin/su",
-            "/system/sbin/su", "/vendor/bin/su", "/debug_ramdisk/su"
-        )
-        for (p in paths) {
-            if (java.io.File(p).exists()) {
-                suAvailable = true
-                return true
+        if (suAvailable) return true
+        if (Looper.myLooper() == Looper.getMainLooper()) return false
+        suAvailable = runCatching {
+            val proc = ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start()
+            if (!proc.waitFor(10, TimeUnit.SECONDS)) {
+                proc.destroy()
+                false
+            } else {
+                proc.inputStream.bufferedReader().readText().contains("uid=0")
             }
-        }
-        val w = runCatching {
-            val proc = ProcessBuilder("sh", "-c", "command -v su").redirectErrorStream(true).start()
-            proc.waitFor(2, TimeUnit.SECONDS)
-            val out = proc.inputStream.bufferedReader().readText().trim()
-            proc.destroy()
-            out
-        }.getOrDefault("")
-        suAvailable = w.isNotEmpty() && w != "su"
+        }.getOrDefault(false)
         return suAvailable
     }
 
     /**
-     * 绑定 Shizuku 用户服务；失败时尝试 root 直接执行 su（shell 模式）。
+     * 绑定 Shizuku 用户服务；失败时退到 su。
+     * onServiceConnected 回调发到主线程，所以这里禁止在主线程等待。
      */
+    @Synchronized
     fun connect(timeoutMs: Long = 8000): Mode {
         if (service != null) {
-            mode = if (mode == Mode.NONE) Mode.SHIZUKU else mode
+            mode = Mode.SHIZUKU
+            return mode
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            LogBus.e("Shizuku", "connect 不能在主线程调用")
             return mode
         }
         if (isShizukuAlive() && hasShizukuPermission()) {
@@ -104,19 +106,20 @@ object ShizukuBridge {
             latch = l
             try {
                 Shizuku.bindUserService(userServiceArgs, connection)
-                val ok = latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+                val ok = l.await(timeoutMs, TimeUnit.MILLISECONDS)
                 if (ok && service != null) {
                     mode = Mode.SHIZUKU
                     LogBus.i("Shizuku", "shizuku mode ready")
                     return mode
                 }
+                LogBus.w("Shizuku", "用户服务连接超时")
             } catch (t: Throwable) {
                 LogBus.w("Shizuku", "bindUserService failed: ${t.message}")
             }
         }
         if (detectSu()) {
             mode = Mode.ROOT
-            LogBus.i("Root", "su detected, root shell mode ready")
+            LogBus.i("Root", "su 可用，使用 root shell 模式")
             return mode
         }
         mode = Mode.NONE

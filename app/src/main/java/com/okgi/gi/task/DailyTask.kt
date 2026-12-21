@@ -4,91 +4,74 @@ import com.okgi.gi.core.DeviceController
 import com.okgi.gi.input.InputDispatcher
 
 /**
- * 每日委托一条龙：对应 OK-GI 的 DailyTask。
- * 顺序：邮件 → 每日奖励 → 派遣 → 委托 → 树脂 → 战斗通行证。
+ * 每日领取：纪行 → 冒险之证委托页。每一步都确认文字，对不上就停。
+ * 邮件（图标无文字）和派遣（需要走到凯瑟琳处）尚未实现。
  */
 class DailyTask(device: DeviceController) : BaseTask(device) {
 
-    override val name: String = "每日一条龙"
+    override val name: String = "每日领取"
 
-    private fun openBook() {
-        val f = device.grabFrame()
-        if (f != null) {
-            val hit = find(f, "top_right_book", threshold.coerceAtLeast(0.8))
-            f.release()
-            if (hit != null) {
-                click(hit)
-                sleep(1200)
-                return
-            }
-        }
+    /** 打开派蒙菜单；手动先打开菜单也可以 */
+    private fun openMenu(): Boolean {
+        if (findText("冒险之证", "纪行") != null) return true
+        tapRatio(0.045f, 0.07f)
+        return waitText("冒险之证", "纪行", timeoutMs = 4000) != null
+    }
+
+    private fun back() {
+        if (isCancelled()) return
         InputDispatcher.keyEvent(4)
-        sleep(600)
+        sleep(1200)
+    }
+
+    private fun dismissReward() {
+        tapText("点击空白", "点击任意", timeoutMs = 2000)
+        sleep(500)
     }
 
     override fun run() {
         if (!requirePrivileged()) return
-        update(0, "开始每日")
+        val result = ArrayList<String>()
 
-        update(5, "打开冒险之证")
-        openBook()
+        update(10, "打开派蒙菜单")
+        if (!openMenu()) {
+            update(100, "打不开派蒙菜单，已停止（可先手动打开菜单再启动）")
+            return
+        }
 
-        update(15, "领取每日奖励")
-        if (clickTemplate("pick_daily_reward", 2500)) {
-            sleep(900)
-            clickTemplate("claim_all", 1500)
-            sleep(900)
-            clickTemplate("btn_ok", 1200)
+        update(30, "纪行")
+        if (tapText("纪行")) {
+            sleep(1500)
+            if (tapText("一键领取", timeoutMs = 3000)) {
+                result.add("纪行已领取")
+                dismissReward()
+            } else {
+                result.add("纪行无可领取")
+            }
+            back()
         } else {
-            log("未发现每日奖励入口")
+            result.add("没找到纪行")
         }
 
-        update(30, "派遣")
-        if (clickTemplate("pick_daily_expedition", 2500)) {
-            sleep(900)
-            if (!clickTemplate("dispatch_again", 2500)) {
-                warn("未发现「再次派遣」")
+        update(60, "每日委托")
+        if (openMenu() && tapText("冒险之证")) {
+            sleep(1500)
+            if (tapText("委托")) {
+                sleep(1200)
+                if (tapText("领取", exclude = listOf("已领取"), timeoutMs = 3000)) {
+                    result.add("委托页已点领取")
+                    dismissReward()
+                } else {
+                    result.add("委托页无可领取")
+                }
+            } else {
+                result.add("没找到委托页")
             }
-            sleep(900)
-            clickTemplate("claim_all", 1500)
-            InputDispatcher.keyEvent(4)
-            sleep(500)
+            back()
+        } else {
+            result.add("没打开冒险之证")
         }
 
-        update(50, "邮件领取")
-        openBook()
-        if (clickTemplate("box_mail", 2500)) {
-            sleep(900)
-            clickTemplate("claim_all", 1500)
-            clickTemplate("claim_all", 1500)
-            InputDispatcher.keyEvent(4)
-            sleep(500)
-        }
-
-        update(70, "战斗通行证")
-        openBook()
-        if (clickTemplate("box_top_right_battle_pass", 2500)) {
-            sleep(900)
-            if (clickTemplate("battle_pass_claim_all", 2000)) {
-                sleep(900)
-                clickTemplate("btn_ok", 1200)
-            }
-            InputDispatcher.keyEvent(4)
-            sleep(500)
-        }
-
-        update(85, "树脂清理")
-        openBook()
-        if (clickTemplate("box_resin_left", 2500)) {
-            sleep(800)
-            if (clickTemplate("dungeon_use_stamina", 1500)) {
-                sleep(1800)
-                clickTemplate("btn_ok", 1500)
-            }
-            InputDispatcher.keyEvent(4)
-            sleep(500)
-        }
-
-        update(100, "每日完成")
+        update(100, result.joinToString("，"))
     }
 }

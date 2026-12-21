@@ -102,7 +102,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:backgroundTint="#2E7D32"
-                android:text="启动一条龙" />
+                android:text="启动每日领取" />
 
             <Button
                 android:id="@+id/btn_stop"

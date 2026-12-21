@@ -1,13 +1,8 @@
 package com.okgi.gi.task
 
 import com.okgi.gi.core.DeviceController
-import com.okgi.gi.input.InputDispatcher
-import com.okgi.gi.vision.TemplateLibrary
 
-/**
- * 任务调度器：顺序执行，对应 OK-GI 的「一条龙」。
- * 与桌面版一致：AutoLogin → AutoDialog(可跳过) → AutoPick → Daily → Dungeon。
- */
+/** 任务调度器：同一时间只跑一个任务，停止对整条链生效 */
 object TaskRunner {
 
     interface Callback {
@@ -20,38 +15,62 @@ object TaskRunner {
     private var current: BaseTask? = null
 
     @Volatile
+    private var stopRequested = false
+
+    @Volatile
     var running: Boolean = false
         private set
 
     fun stop() {
+        stopRequested = true
         current?.cancel()
     }
 
+    /** 一条龙目前只含无需走路的每日领取 */
     fun runChain(device: DeviceController, cb: Callback) {
-        if (running) {
+        execute(device, listOf<BaseTask>(DailyTask(device)), cb)
+    }
+
+    fun runSingle(device: DeviceController, task: BaseTask, cb: Callback) {
+        execute(device, listOf(task), cb)
+    }
+
+    @Synchronized
+    private fun claim(): Boolean {
+        if (running) return false
+        running = true
+        stopRequested = false
+        return true
+    }
+
+    private fun execute(device: DeviceController, tasks: List<BaseTask>, cb: Callback) {
+        if (!claim()) {
             cb.onFinish(false, "已有任务在运行")
             return
         }
-        running = true
         var success = true
-        val summary = StringBuilder()
+        val summary = ArrayList<String>()
         try {
-            TemplateLibrary.load()
-            val cfg = com.okgi.gi.core.GiConfig.get()
-            val chain = ArrayList<Pair<String, BaseTask>>()
-
-            if (cfg.enableAutoDialog) chain.add("自动剧情" to AutoDialogTask(device, 120_000))
-            if (cfg.enableAutoPick) chain.add("自动拾取" to AutoPickTask(device, 90_000))
-            chain.add("每日一条龙" to DailyTask(device))
-            chain.add("秘境一条龙" to DungeonTask(device, cfg.dungeonRuns, cfg.doubleResin))
-
-            for ((label, task) in chain) {
-                if (!running) break
+            if (!device.prepareOcr()) {
+                success = false
+                summary.add("OCR 加载失败")
+                return
+            }
+            device.launchGame()
+            cb.onLog("5 秒后开始")
+            var waited = 0
+            while (waited < 5000 && !stopRequested) {
+                Thread.sleep(100)
+                waited += 100
+            }
+            for (task in tasks) {
+                if (stopRequested) break
                 current = task
-                cb.onLog("===== 开始 $label =====")
+                if (stopRequested) break
+                cb.onLog("===== 开始 ${task.name} =====")
                 task.run()
-                summary.append(label).append("：").append(task.statusText).append('\n')
-                cb.onLog("===== 结束 $label：${task.statusText} =====")
+                summary.add("${task.name}：${task.statusText}")
+                cb.onLog("===== 结束 ${task.name}：${task.statusText} =====")
             }
         } catch (t: Throwable) {
             success = false
@@ -59,29 +78,7 @@ object TaskRunner {
         } finally {
             current = null
             running = false
-            cb.onFinish(success, summary.toString().trim())
-        }
-    }
-
-    fun runSingle(device: DeviceController, task: BaseTask, cb: Callback) {
-        if (running) {
-            cb.onFinish(false, "已有任务在运行")
-            return
-        }
-        running = true
-        var success = true
-        try {
-            TemplateLibrary.load()
-            current = task
-            cb.onLog("===== 开始 ${task.name} =====")
-            task.run()
-        } catch (t: Throwable) {
-            success = false
-            cb.onLog("任务异常：${t.javaClass.simpleName} ${t.message}")
-        } finally {
-            current = null
-            running = false
-            cb.onFinish(success, task.statusText)
+            cb.onFinish(success, summary.joinToString("\n"))
         }
     }
 }

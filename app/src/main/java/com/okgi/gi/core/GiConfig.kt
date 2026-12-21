@@ -93,7 +93,7 @@ class GiConfig private constructor(private val sp: SharedPreferences) {
         }
 
     var doubleResin: Boolean
-        get() = b(KEY_DOUBLE_RESIN, true)
+        get() = b(KEY_DOUBLE_RESIN, false)
         set(v) {
             putB(KEY_DOUBLE_RESIN, v)
         }
