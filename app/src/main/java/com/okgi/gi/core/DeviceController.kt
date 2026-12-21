@@ -24,8 +24,30 @@ class DeviceController(private val context: Context) {
     enum class Backend { NONE, PROJECTION, SHIZUKU_SHELL, ROOT_SHELL }
 
     private val started = AtomicBoolean(false)
-    val screenWidth: Int get() = projection.screenWidth.takeIf { it > 0 } ?: InputDispatcher.screenWidth
-    val screenHeight: Int get() = projection.screenHeight.takeIf { it > 0 } ?: InputDispatcher.screenHeight
+    @Volatile
+    private var lastFrameWidth: Int = 0
+    @Volatile
+    private var lastFrameHeight: Int = 0
+
+    val screenWidth: Int
+        get() = lastFrameWidth.takeIf { it > 0 }
+            ?: projection.screenWidth.takeIf { it > 0 }
+            ?: InputDispatcher.screenWidth
+
+    val screenHeight: Int
+        get() = lastFrameHeight.takeIf { it > 0 }
+            ?: projection.screenHeight.takeIf { it > 0 }
+            ?: InputDispatcher.screenHeight
+
+    private fun syncSize(w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
+        if (w == lastFrameWidth && h == lastFrameHeight) return
+        lastFrameWidth = w
+        lastFrameHeight = h
+        InputDispatcher.screenWidth = w
+        InputDispatcher.screenHeight = h
+        LogBus.i("Device", "frame size synced -> ${w}x${h}")
+    }
 
     private val cacheDir: File by lazy { File(context.cacheDir, "frames").also { it.mkdirs() } }
 
@@ -84,6 +106,7 @@ class DeviceController(private val context: Context) {
             if (ok && f.exists() && f.length() > 1024) {
                 val bmp = android.graphics.BitmapFactory.decodeFile(f.absolutePath)
                 if (bmp != null) {
+                    syncSize(bmp.width, bmp.height)
                     val frame = Frame.fromBitmap(bmp)
                     bmp.recycle()
                     return frame
@@ -91,7 +114,9 @@ class DeviceController(private val context: Context) {
             }
         }
         if (projection.isReady()) {
-            return projection.grabFrame()
+            val pf = projection.grabFrame()
+            if (pf != null) syncSize(pf.width, pf.height)
+            return pf
         }
         return null
     }
