@@ -138,6 +138,7 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
                 return@setOnClickListener
             }
             if (!d.yoloReady()) d.prepareYolo()
+            if (!d.ocrReady()) d.prepareOcr()
             if (!TemplateLibrary.isLoaded()) d.prepareTemplates()
             if (!d.usePrivilegedShell() && !d.useProjection()) {
                 toast("需要 Shizuku / root，或先授权录屏")
@@ -201,6 +202,13 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
                         appendLog("    ${it.label} ${"%.2f".format(it.score)} @(${it.x.toInt()},${it.y.toInt()}) ${it.w.toInt()}x${it.h.toInt()}")
                     }
                 }
+                appendLog("自检：OCR 识别中…")
+                if (!d.ocrReady()) d.prepareOcr()
+                val texts = d.recognize(f)
+                appendLog("  OCR 识别到 ${texts.size} 行文本")
+                texts.take(15).forEach {
+                    appendLog("    [${"%.2f".format(it.score)}] ${it.text} @(${it.x},${it.y},${it.w}x${it.h})")
+                }
                 f.release()
                 appendLog("自检结束")
             }, "okgi-selftest").start()
@@ -261,6 +269,7 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         sb.appendLine("后端：${d.backend}")
         sb.appendLine("录屏：${if (d.projection.isReady()) "已就绪" else "未授权"}")
         sb.appendLine("模板：${TemplateLibrary.names().size} 个 / YOLO：${if (d.yoloReady()) "已加载" else "未加载"}")
+        sb.appendLine("OCR：${if (d.ocrReady()) "已加载" else "未加载"}")
         sb.appendLine("屏幕：${InputDispatcher.screenWidth}x${InputDispatcher.screenHeight}")
         binding.tvState.text = sb.toString()
     }

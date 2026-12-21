@@ -5,6 +5,7 @@ import com.okgi.gi.capture.ProjectionCapture
 import com.okgi.gi.input.InputDispatcher
 import com.okgi.gi.shizuku.ShizukuBridge
 import com.okgi.gi.vision.TemplateLibrary
+import com.okgi.gi.vision.OcrEngine
 import com.okgi.gi.vision.YoloDetector
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -16,6 +17,7 @@ class DeviceController(private val context: Context) {
 
     val projection = ProjectionCapture(context)
     private val yolo = YoloDetector(context)
+    val ocr = OcrEngine(context)
 
     @Volatile
     var backend = Backend.NONE
@@ -56,6 +58,10 @@ class DeviceController(private val context: Context) {
     }
 
     fun prepareYolo(): Boolean = yolo.load()
+
+    fun prepareOcr(): Boolean = ocr.load()
+
+    fun ocrReady(): Boolean = ocr.isReady
 
     fun yoloReady(): Boolean = yolo.isReady
 
@@ -133,9 +139,12 @@ class DeviceController(private val context: Context) {
 
     fun detectTree(frame: Frame) = if (yolo.isReady) yolo.detect(frame) else emptyList()
 
+    fun recognize(frame: Frame) = ocr.recognize(frame)
+
     fun shutdown() {
         projection.stop()
         yolo.close()
+        ocr.close()
         started.set(false)
     }
 }
