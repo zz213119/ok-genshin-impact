@@ -6,89 +6,151 @@ import org.json.JSONObject
 
 class GiConfig private constructor(private val sp: SharedPreferences) {
 
+    private fun f(key: String, def: Float) = sp.getFloat(key, def)
+    private fun putF(key: String, v: Float) {
+        sp.edit().putFloat(key, v).apply()
+    }
+
+    private fun i(key: String, def: Int) = sp.getInt(key, def)
+    private fun putI(key: String, v: Int) {
+        sp.edit().putInt(key, v).apply()
+    }
+
+    private fun b(key: String, def: Boolean) = sp.getBoolean(key, def)
+    private fun putB(key: String, v: Boolean) {
+        sp.edit().putBoolean(key, v).apply()
+    }
+
+    private fun s(key: String, def: String) = sp.getString(key, def) ?: def
+    private fun putS(key: String, v: String) {
+        sp.edit().putString(key, v).apply()
+    }
+
     var templateThreshold: Double
-        get() = sp.getFloat(KEY_THRESHOLD, 0.80f).toDouble()
-        set(v) = sp.edit().putFloat(KEY_THRESHOLD, v.toFloat()).apply()
+        get() = f(KEY_THRESHOLD, 0.80f).toDouble()
+        set(v) {
+            putF(KEY_THRESHOLD, v.toFloat())
+        }
 
     var uiScaleFactor: Double
-        get() = sp.getFloat(KEY_UI_SCALE, 0f).toDouble()
-        set(v) = sp.edit().putFloat(KEY_UI_SCALE, v.toFloat()).apply()
+        get() = f(KEY_UI_SCALE, 0f).toDouble()
+        set(v) {
+            putF(KEY_UI_SCALE, v.toFloat())
+        }
 
     var clickDelayMs: Int
-        get() = sp.getInt(KEY_CLICK_DELAY, 120)
-        set(v) = sp.edit().putInt(KEY_CLICK_DELAY, v).apply()
+        get() = i(KEY_CLICK_DELAY, 120)
+        set(v) {
+            putI(KEY_CLICK_DELAY, v)
+        }
 
     var actionTimeoutMs: Int
-        get() = sp.getInt(KEY_ACTION_TIMEOUT, 3000)
-        set(v) = sp.edit().putInt(KEY_ACTION_TIMEOUT, v).apply()
+        get() = i(KEY_ACTION_TIMEOUT, 3000)
+        set(v) {
+            putI(KEY_ACTION_TIMEOUT, v)
+        }
 
     var loopIntervalMs: Int
-        get() = sp.getInt(KEY_LOOP_INTERVAL, 400)
-        set(v) = sp.edit().putInt(KEY_LOOP_INTERVAL, v).apply()
+        get() = i(KEY_LOOP_INTERVAL, 400)
+        set(v) {
+            putI(KEY_LOOP_INTERVAL, v)
+        }
 
     var captureMode: String
-        get() = sp.getString(KEY_CAPTURE, CAPTURE_AUTO) ?: CAPTURE_AUTO
-        set(v) = sp.edit().putString(KEY_CAPTURE, v).apply()
+        get() = s(KEY_CAPTURE, CAPTURE_AUTO)
+        set(v) {
+            putS(KEY_CAPTURE, v)
+        }
 
     var inputMode: String
-        get() = sp.getString(KEY_INPUT, INPUT_AUTO) ?: INPUT_AUTO
-        set(v) = sp.edit().putString(KEY_INPUT, v).apply()
+        get() = s(KEY_INPUT, INPUT_AUTO)
+        set(v) {
+            putS(KEY_INPUT, v)
+        }
 
     var combatSequence: String
-        get() = sp.getString(KEY_COMBAT, "1EQ2EQ3EQ4EQ") ?: "1EQ2EQ3EQ4EQ"
-        set(v) = sp.edit().putString(KEY_COMBAT, v).apply()
+        get() = s(KEY_COMBAT, "1EQ2EQ3EQ4EQ")
+        set(v) {
+            putS(KEY_COMBAT, v)
+        }
 
     var combatHoldMs: Int
-        get() = sp.getInt(KEY_COMBAT_HOLD, 60)
-        set(v) = sp.edit().putInt(KEY_COMBAT_HOLD, v).apply()
+        get() = i(KEY_COMBAT_HOLD, 60)
+        set(v) {
+            putI(KEY_COMBAT_HOLD, v)
+        }
 
     var dungeonName: String
-        get() = sp.getString(KEY_DUNGEON, "圣遗物秘境") ?: "圣遗物秘境"
-        set(v) = sp.edit().putString(KEY_DUNGEON, v).apply()
+        get() = s(KEY_DUNGEON, "圣遗物秘境")
+        set(v) {
+            putS(KEY_DUNGEON, v)
+        }
 
     var dungeonRuns: Int
-        get() = sp.getInt(KEY_DUNGEON_RUNS, 4)
-        set(v) = sp.edit().putInt(KEY_DUNGEON_RUNS, v).apply()
+        get() = i(KEY_DUNGEON_RUNS, 4)
+        set(v) {
+            putI(KEY_DUNGEON_RUNS, v)
+        }
 
     var doubleResin: Boolean
-        get() = sp.getBoolean(KEY_DOUBLE_RESIN, true)
-        set(v) = sp.edit().putBoolean(KEY_DOUBLE_RESIN, v).apply()
+        get() = b(KEY_DOUBLE_RESIN, true)
+        set(v) {
+            putB(KEY_DOUBLE_RESIN, v)
+        }
 
     var enableAutoPick: Boolean
-        get() = sp.getBoolean(KEY_AUTO_PICK, true)
-        set(v) = sp.edit().putBoolean(KEY_AUTO_PICK, v).apply()
+        get() = b(KEY_AUTO_PICK, true)
+        set(v) {
+            putB(KEY_AUTO_PICK, v)
+        }
 
     var enableAutoDialog: Boolean
-        get() = sp.getBoolean(KEY_AUTO_DIALOG, true)
-        set(v) = sp.edit().putBoolean(KEY_AUTO_DIALOG, v).apply()
+        get() = b(KEY_AUTO_DIALOG, true)
+        set(v) {
+            putB(KEY_AUTO_DIALOG, v)
+        }
 
     var enableAutoCombat: Boolean
-        get() = sp.getBoolean(KEY_AUTO_COMBAT, true)
-        set(v) = sp.edit().putBoolean(KEY_AUTO_COMBAT, v).apply()
+        get() = b(KEY_AUTO_COMBAT, true)
+        set(v) {
+            putB(KEY_AUTO_COMBAT, v)
+        }
 
     var useYolo: Boolean
-        get() = sp.getBoolean(KEY_YOLO, true)
-        set(v) = sp.edit().putBoolean(KEY_YOLO, v).apply()
+        get() = b(KEY_YOLO, true)
+        set(v) {
+            putB(KEY_YOLO, v)
+        }
 
     var gamePackage: String
-        get() = sp.getString(KEY_GAME_PKG, "com.miHoYo.Yuanshen") ?: "com.miHoYo.Yuanshen"
-        set(v) = sp.edit().putString(KEY_GAME_PKG, v).apply()
+        get() = s(KEY_GAME_PKG, "com.miHoYo.Yuanshen")
+        set(v) {
+            putS(KEY_GAME_PKG, v)
+        }
 
     var normalAttackX: Float
-        get() = sp.getFloat(KEY_ATTACK_X, 0.865f)
-        set(v) = sp.edit().putFloat(KEY_ATTACK_X, v).apply()
+        get() = f(KEY_ATTACK_X, 0.865f)
+        set(v) {
+            putF(KEY_ATTACK_X, v)
+        }
 
     var normalAttackY: Float
-        get() = sp.getFloat(KEY_ATTACK_Y, 0.815f)
-        set(v) = sp.edit().putFloat(KEY_ATTACK_Y, v).apply()
+        get() = f(KEY_ATTACK_Y, 0.815f)
+        set(v) {
+            putF(KEY_ATTACK_Y, v)
+        }
 
     var dashX: Float
-        get() = sp.getFloat(KEY_DASH_X, 0.775f)
-        set(v) = sp.edit().putFloat(KEY_DASH_X, v).apply()
+        get() = f(KEY_DASH_X, 0.775f)
+        set(v) {
+            putF(KEY_DASH_X, v)
+        }
 
     var dashY: Float
-        get() = sp.edit().putFloat(KEY_DASH_Y, 0.855f)
-        set(v) = sp.edit().putFloat(KEY_DASH_Y, v).apply()
+        get() = f(KEY_DASH_Y, 0.855f)
+        set(v) {
+            putF(KEY_DASH_Y, v)
+        }
 
     fun exportJson(): String {
         val o = JSONObject()
@@ -145,7 +207,9 @@ class GiConfig private constructor(private val sp: SharedPreferences) {
             if (instance == null) {
                 synchronized(GiConfig::class.java) {
                     if (instance == null) {
-                        instance = GiConfig(context.applicationContext.getSharedPreferences(SP_NAME, Context.MODE_PRIVATE))
+                        instance = GiConfig(
+                            context.applicationContext.getSharedPreferences(SP_NAME, Context.MODE_PRIVATE)
+                        )
                     }
                 }
             }

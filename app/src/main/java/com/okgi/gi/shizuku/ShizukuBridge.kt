@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
+import com.okgi.gi.BuildConfig
 import com.okgi.gi.core.LogBus
 import com.okgi.gi.touch.ITouchService
 import rikka.shizuku.Shizuku
