@@ -7,7 +7,7 @@ import com.okgi.gi.touch.TouchPacket;
 interface ITouchService {
     void destroy() = 16777114;
 
-    boolean injectTouch(TouchPacket packet) = 16777115;
+    boolean injectTouch(in TouchPacket packet) = 16777115;
 
     ScreenSize getScreenSize() = 16777116;
 
