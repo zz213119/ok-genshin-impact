@@ -212,7 +212,9 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
                     if (m != null) {
                         hit++
                         matched.add(n)
-                        appendLog("  命中 $n score=${"%.3f".format(m.score)} th=${"%.2f".format(th)} ref=(${m.x},${m.y}) real=(${m.realCenterX()},${m.realCenterY()})")
+                        val sc = "%.3f".format(m.score)
+                        val t2 = "%.2f".format(th)
+                        appendLog("  命中 $n score=$sc th=$t2 ref=(${m.x},${m.y}) real=(${m.realCenterX()},${m.realCenterY()})")
                     }
                 }
                 if (hit == 0) {
@@ -232,7 +234,8 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
                 val texts = d.recognize(f)
                 appendLog("  识别到 ${texts.size} 行")
                 texts.take(12).forEach {
-                    appendLog("    [${"%.2f".format(it.score)}] ${it.text}")
+                    val s2 = "%.2f".format(it.score)
+                    appendLog("    [$s2] ${it.text}")
                 }
 
                 appendLog("--- 触控自检（点击画面中心）---")
@@ -244,7 +247,6 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
                 f.release()
                 appendLog("=== 自检结束 ===")
             }, "okgi-selftest").start()
-        }
         }
     }
 
