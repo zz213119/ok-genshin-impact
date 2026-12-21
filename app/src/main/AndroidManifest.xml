@@ -56,12 +56,6 @@
                 android:value="game_automation_vision_loop" />
         </service>
 
-        <service
-            android:name=".shizuku.ShellService"
-            android:enabled="true"
-            android:exported="false"
-            android:process=":shizuku" />
-
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"

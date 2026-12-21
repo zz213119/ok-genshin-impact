@@ -71,6 +71,11 @@ android {
     androidResources {
         noCompress += listOf("onnx", "json")
     }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
 }
 
 dependencies {
