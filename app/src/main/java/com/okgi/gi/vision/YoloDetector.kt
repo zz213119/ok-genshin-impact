@@ -22,7 +22,6 @@ data class YoloBox(val label: String, val score: Float, val x: Float, val y: Flo
  * 输入采用 letterbox 等比缩放 + 114 填充，输出坐标反算回原图。
  */
 class YoloDetector(private val context: Context) {
-
     companion object {
         private const val MODEL = "yolo/big_tree.onnx"
         private const val INPUT_SIZE = 640

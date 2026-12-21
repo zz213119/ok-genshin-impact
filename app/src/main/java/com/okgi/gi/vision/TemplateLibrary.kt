@@ -45,9 +45,21 @@ object TemplateLibrary {
         appContext = context.applicationContext
     }
 
+    private fun ensureContext(): Boolean {
+        if (::appContext.isInitialized) return true
+        return runCatching {
+            appContext = com.okgi.gi.App.instance.applicationContext
+            true
+        }.getOrDefault(false)
+    }
+
     fun isLoaded(): Boolean = loaded
 
     fun load() {
+        if (!ensureContext()) {
+            LogBus.e("Template", "上下文未就绪，无法加载模板")
+            return
+        }
         synchronized(lock) {
             if (loaded) return
             val names = ArrayList<String>()
