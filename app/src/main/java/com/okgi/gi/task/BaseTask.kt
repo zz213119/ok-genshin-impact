@@ -5,6 +5,7 @@ import com.okgi.gi.core.Frame
 import com.okgi.gi.core.GiConfig
 import com.okgi.gi.core.LogBus
 import com.okgi.gi.input.InputDispatcher
+import com.okgi.gi.vision.TemplateAlias
 import com.okgi.gi.vision.TemplateLibrary
 import com.okgi.gi.vision.TemplateMatch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -57,14 +58,21 @@ abstract class BaseTask(protected val device: DeviceController) {
         return f
     }
 
-    protected fun find(frame: Frame, template: String, th: Double = threshold): TemplateMatch? =
-        TemplateLibrary.match(frame, template, th)
+    /** 把旧模板名解析到当前模板集；无对应物时返回 null（调用方跳过）。 */
+    protected fun resolveName(template: String): String? = TemplateAlias.resolve(template)
 
-    protected fun click(match: TemplateMatch): Boolean {
-        return InputDispatcher.tap(match.centerX().toFloat(), match.centerY().toFloat(), 45)
+    protected fun find(frame: Frame, template: String, th: Double = -1.0): TemplateMatch? {
+        val real = resolveName(template) ?: return null
+        return TemplateLibrary.match(frame, real, th)
     }
 
-    protected fun clickTemplate(template: String, timeoutMs: Long = 2000, th: Double = threshold): Boolean {
+    /** 点击匹配框中心。match 内部带帧尺寸，会自动换算回真实分辨率。 */
+    protected fun click(match: TemplateMatch): Boolean {
+        return InputDispatcher.tap(match.realCenterX().toFloat(), match.realCenterY().toFloat(), 45)
+    }
+
+    protected fun clickTemplate(template: String, timeoutMs: Long = 2000, th: Double = -1.0): Boolean {
+        if (!TemplateAlias.has(template)) return false
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (cancelled.get()) return false
@@ -81,14 +89,16 @@ abstract class BaseTask(protected val device: DeviceController) {
         return false
     }
 
-    protected fun exists(template: String, th: Double = threshold): Boolean {
+    protected fun exists(template: String, th: Double = -1.0): Boolean {
+        if (!TemplateAlias.has(template)) return false
         val f = device.grabFrame() ?: return false
         val r = find(f, template, th)
         f.release()
         return r != null
     }
 
-    protected fun waitGone(template: String, timeoutMs: Long, th: Double = threshold): Boolean {
+    protected fun waitGone(template: String, timeoutMs: Long, th: Double = -1.0): Boolean {
+        if (!TemplateAlias.has(template)) return true
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (cancelled.get()) return false

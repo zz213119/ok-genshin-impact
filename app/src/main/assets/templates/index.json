@@ -1,832 +1,294 @@
 {
+ "reference": {
+  "width": 1600,
+  "height": 720
+ },
  "templates": {
-  "top_left_paimon": {
-   "file": "top_left_paimon.png",
-   "src": "images/0.png",
-   "box": [
-    82,
-    63,
-    151,
-    134
-   ],
-   "w": 69,
-   "h": 71
+  "advent_weekly_progress": {
+   "file": "advent_weekly_progress.png",
+   "w": 159,
+   "h": 36,
+   "text": "本周砺行进度",
+   "threshold": 0.79,
+   "ownScore": 0.996,
+   "offScore": 0.592,
+   "margin": 0.404,
+   "desc": ""
   },
-  "top_right_book": {
-   "file": "top_right_book.png",
-   "src": "images/0.png",
-   "box": [
-    3289,
-    59,
-    3378,
-    129
-   ],
-   "w": 89,
-   "h": 70
-  },
-  "box_e": {
-   "file": "box_e.png",
-   "src": "images/0.png",
-   "box": [
-    3308,
-    1895,
-    3483,
-    2058
-   ],
-   "w": 175,
-   "h": 163
-  },
-  "box_q": {
-   "file": "box_q.png",
-   "src": "images/0.png",
-   "box": [
-    3508,
-    1807,
-    3780,
-    2061
-   ],
-   "w": 272,
-   "h": 254
-  },
-  "top_right_bag": {
-   "file": "top_right_bag.png",
-   "src": "images/0.png",
-   "box": [
-    3477,
-    63,
-    3549,
-    128
-   ],
-   "w": 72,
-   "h": 65
-  },
-  "box_top_right_battle_pass": {
-   "file": "box_top_right_battle_pass.png",
-   "src": "images/0.png",
-   "box": [
-    2905,
-    19,
-    3061,
-    181
-   ],
-   "w": 156,
-   "h": 162
-  },
-  "f": {
-   "file": "f.png",
-   "src": "images/1.png",
-   "box": [
-    2208,
-    1049,
-    2269,
-    1109
-   ],
-   "w": 61,
-   "h": 60
-  },
-  "top_left_dungeon": {
-   "file": "top_left_dungeon.png",
-   "src": "images/1.png",
-   "box": [
-    705,
-    60,
-    760,
-    116
-   ],
-   "w": 55,
-   "h": 56
-  },
-  "top_left_chat_play": {
-   "file": "top_left_chat_play.png",
-   "src": "images/2.png",
-   "box": [
-    119,
-    69,
-    163,
-    122
-   ],
-   "w": 44,
-   "h": 53
-  },
-  "chat_3_dots": {
-   "file": "chat_3_dots.png",
-   "src": "images/3.png",
-   "box": [
-    2571,
-    1438,
-    2625,
-    1474
-   ],
-   "w": 54,
-   "h": 36
-  },
-  "top_left_chat_history": {
-   "file": "top_left_chat_history.png",
-   "src": "images/3.png",
-   "box": [
-    401,
-    69,
-    457,
-    121
-   ],
-   "w": 56,
-   "h": 52
-  },
-  "top_left_chat_hide": {
-   "file": "top_left_chat_hide.png",
-   "src": "images/3.png",
-   "box": [
-    570,
-    70,
-    626,
-    119
-   ],
-   "w": 56,
-   "h": 49
-  },
-  "pick_w_chest": {
-   "file": "pick_w_chest.png",
-   "src": "images/4.png",
-   "box": [
-    2351,
-    1056,
-    2405,
-    1103
-   ],
-   "w": 54,
-   "h": 47
-  },
-  "box_top_right_book": {
-   "file": "box_top_right_book.png",
-   "src": "images/4.png",
-   "box": [
-    3270,
-    3,
-    3426,
-    143
-   ],
-   "w": 156,
-   "h": 140
-  },
-  "pick_w_m_glass": {
-   "file": "pick_w_m_glass.png",
-   "src": "images/5.png",
-   "box": [
-    2349,
-    1049,
-    2410,
-    1112
-   ],
-   "w": 61,
-   "h": 63
-  },
-  "pick_w_butterfly": {
-   "file": "pick_w_butterfly.png",
-   "src": "images/6.png",
-   "box": [
-    2343,
-    974,
-    2418,
-    1040
-   ],
-   "w": 75,
-   "h": 66
-  },
-  "1": {
-   "file": "1.png",
-   "src": "images/6.png",
-   "box": [
-    3723,
-    517,
-    3764,
-    557
-   ],
-   "w": 41,
-   "h": 40
-  },
-  "pick_up_b_gear": {
-   "file": "pick_up_b_gear.png",
-   "src": "images/7.png",
-   "box": [
-    2349,
-    1046,
-    2415,
-    1112
-   ],
-   "w": 66,
-   "h": 66
-  },
-  "2": {
-   "file": "2.png",
-   "src": "images/7.png",
-   "box": [
-    3723,
-    708,
-    3768,
-    750
-   ],
-   "w": 45,
-   "h": 42
-  },
-  "3": {
-   "file": "3.png",
-   "src": "images/7.png",
-   "box": [
-    3721,
-    900,
-    3767,
-    942
-   ],
-   "w": 46,
-   "h": 42
-  },
-  "4": {
-   "file": "4.png",
-   "src": "images/7.png",
-   "box": [
-    3720,
-    1093,
-    3768,
-    1134
-   ],
-   "w": 48,
-   "h": 41
-  },
-  "pick_b_key": {
-   "file": "pick_b_key.png",
-   "src": "images/8.png",
-   "box": [
-    2362,
-    1043,
-    2405,
-    1115
-   ],
-   "w": 43,
-   "h": 72
-  },
-  "dialog_black_screen": {
-   "file": "dialog_black_screen.png",
-   "src": "images/9.png",
-   "box": [
-    1883,
-    1998,
-    1957,
-    2037
-   ],
-   "w": 74,
-   "h": 39
-  },
-  "log_out": {
-   "file": "log_out.png",
-   "src": "images/10.png",
-   "box": [
-    3615,
-    1930,
-    3685,
-    2009
-   ],
-   "w": 70,
-   "h": 79
-  },
-  "monthly_card": {
-   "file": "monthly_card.png",
-   "src": "images/11.png",
-   "box": [
-    1729,
-    601,
-    2033,
-    855
-   ],
-   "w": 304,
-   "h": 254
-  },
-  "monthly_card_diamond": {
-   "file": "monthly_card_diamond.png",
-   "src": "images/12.png",
-   "box": [
-    1829,
-    836,
-    2008,
-    1027
-   ],
-   "w": 179,
-   "h": 191
-  },
-  "book_close": {
-   "file": "book_close.png",
-   "src": "images/13.png",
-   "box": [
-    3289,
-    417,
-    3398,
-    517
-   ],
-   "w": 109,
-   "h": 100
-  },
-  "book_location": {
-   "file": "book_location.png",
-   "src": "images/13.png",
-   "box": [
-    3063,
-    1187,
-    3138,
-    1300
-   ],
-   "w": 75,
-   "h": 113
-  },
-  "red_dot": {
-   "file": "red_dot.png",
-   "src": "images/13.png",
-   "box": [
-    676,
-    598,
-    698,
-    630
-   ],
-   "w": 22,
-   "h": 32
-  },
-  "btn_ok": {
-   "file": "btn_ok.png",
-   "src": "images/14.png",
-   "box": [
-    3141,
-    1991,
-    3226,
-    2077
-   ],
-   "w": 85,
-   "h": 86
-  },
-  "relic_pop_up": {
-   "file": "relic_pop_up.png",
-   "src": "images/15.png",
-   "box": [
-    2553,
-    1269,
-    3840,
-    1409
-   ],
-   "w": 1287,
-   "h": 140
-  },
-  "box_dungeon_count_down": {
-   "file": "box_dungeon_count_down.png",
-   "src": "images/16.png",
-   "box": [
-    1846,
-    92,
-    2078,
-    168
-   ],
-   "w": 232,
-   "h": 76
-  },
-  "box_battle_lost_exit": {
-   "file": "box_battle_lost_exit.png",
-   "src": "images/17.png",
-   "box": [
-    1151,
-    1954,
-    1243,
-    2036
-   ],
-   "w": 92,
-   "h": 82
-  },
-  "relic_locked": {
-   "file": "relic_locked.png",
-   "src": "images/18.png",
-   "box": [
-    1044,
-    872,
-    1091,
-    913
-   ],
-   "w": 47,
-   "h": 41
-  },
-  "dungeon_exit": {
-   "file": "dungeon_exit.png",
-   "src": "images/18.png",
-   "box": [
-    1155,
-    1951,
-    1247,
-    2039
-   ],
-   "w": 92,
-   "h": 88
-  },
-  "dungeon_rechallenge": {
-   "file": "dungeon_rechallenge.png",
-   "src": "images/18.png",
-   "box": [
-    2008,
-    1951,
-    2103,
-    2046
-   ],
-   "w": 95,
-   "h": 95
-  },
-  "box_resin_left": {
-   "file": "box_resin_left.png",
-   "src": "images/18.png",
-   "box": [
-    2074,
-    1808,
-    2667,
-    1932
-   ],
-   "w": 593,
-   "h": 124
-  },
-  "dungeon_use_stamina": {
-   "file": "dungeon_use_stamina.png",
-   "src": "images/19.png",
-   "box": [
-    2005,
-    1469,
-    2084,
-    1561
-   ],
-   "w": 79,
-   "h": 92
-  },
-  "dungeon_use_double": {
-   "file": "dungeon_use_double.png",
-   "src": "images/19.png",
-   "box": [
-    1167,
-    1465,
-    1266,
-    1564
-   ],
-   "w": 99,
-   "h": 99
-  },
-  "box_stamina": {
-   "file": "box_stamina.png",
-   "src": "images/19.png",
-   "box": [
-    3261,
-    48,
-    3384,
-    140
-   ],
+  "advent_commission_reward": {
+   "file": "advent_commission_reward.png",
    "w": 123,
-   "h": 92
+   "h": 32,
+   "text": "每日委托奖励",
+   "threshold": 0.81,
+   "ownScore": 0.994,
+   "offScore": 0.627,
+   "margin": 0.367,
+   "desc": ""
   },
-  "box_double_stamina": {
-   "file": "box_double_stamina.png",
-   "src": "images/19.png",
-   "box": [
-    2994,
-    54,
-    3083,
-    130
-   ],
-   "w": 89,
-   "h": 76
+  "advent_resin_cost": {
+   "file": "advent_resin_cost.png",
+   "w": 125,
+   "h": 29,
+   "text": "原粹树脂消耗",
+   "threshold": 0.85,
+   "ownScore": 0.986,
+   "offScore": 0.705,
+   "margin": 0.281,
+   "desc": ""
   },
-  "box_dungeon_end_countdown": {
-   "file": "box_dungeon_end_countdown.png",
-   "src": "images/19.png",
-   "box": [
-    1522,
-    1840,
-    2284,
-    1979
-   ],
-   "w": 762,
-   "h": 139
+  "advent_region_pick": {
+   "file": "advent_region_pick.png",
+   "w": 193,
+   "h": 25,
+   "text": "选择委托任务倾向地域",
+   "threshold": 0.82,
+   "ownScore": 0.991,
+   "offScore": 0.659,
+   "margin": 0.332,
+   "desc": ""
   },
-  "btn_teleport": {
-   "file": "btn_teleport.png",
-   "src": "images/20.png",
-   "box": [
-    2909,
-    1973,
-    2985,
-    2055
-   ],
-   "w": 76,
-   "h": 82
+  "advent_tab_weekly": {
+   "file": "advent_tab_weekly.png",
+   "w": 71,
+   "h": 45,
+   "text": "见闻",
+   "threshold": 0.84,
+   "ownScore": 0.992,
+   "offScore": 0.692,
+   "margin": 0.3,
+   "desc": ""
   },
-  "world_catherine": {
-   "file": "world_catherine.png",
-   "src": "images/21.png",
-   "box": [
-    603,
-    663,
-    666,
-    723
-   ],
-   "w": 63,
-   "h": 60
+  "advent_tab_commission": {
+   "file": "advent_tab_commission.png",
+   "w": 81,
+   "h": 49,
+   "text": "委托",
+   "threshold": 0.78,
+   "ownScore": 0.996,
+   "offScore": 0.569,
+   "margin": 0.428,
+   "desc": ""
   },
-  "world_craft": {
-   "file": "world_craft.png",
-   "src": "images/21.png",
-   "box": [
-    2147,
-    683,
-    2214,
-    723
-   ],
-   "w": 67,
-   "h": 40
+  "advent_tab_dungeon": {
+   "file": "advent_tab_dungeon.png",
+   "w": 74,
+   "h": 46,
+   "text": "秘境",
+   "threshold": 0.9,
+   "ownScore": 0.988,
+   "offScore": 0.804,
+   "margin": 0.184,
+   "desc": ""
   },
-  "map_option_catherine": {
-   "file": "map_option_catherine.png",
-   "src": "images/22.png",
-   "box": [
-    2572,
-    1443,
-    2623,
-    1503
-   ],
-   "w": 51,
-   "h": 60
+  "advent_quest_name": {
+   "file": "advent_quest_name.png",
+   "w": 150,
+   "h": 33,
+   "text": "丘丘人的一小步",
+   "threshold": 0.77,
+   "ownScore": 0.999,
+   "offScore": 0.544,
+   "margin": 0.455,
+   "desc": ""
   },
-  "map_option_waypoint": {
-   "file": "map_option_waypoint.png",
-   "src": "images/22.png",
-   "box": [
-    2572,
-    1580,
-    2623,
-    1649
-   ],
-   "w": 51,
-   "h": 69
+  "map_anchor_type": {
+   "file": "map_anchor_type.png",
+   "w": 108,
+   "h": 35,
+   "text": "传送锚点",
+   "threshold": 0.83,
+   "ownScore": 0.99,
+   "offScore": 0.661,
+   "margin": 0.329,
+   "desc": ""
   },
-  "map_close": {
-   "file": "map_close.png",
-   "src": "images/23.png",
-   "box": [
-    3654,
-    60,
-    3721,
-    130
-   ],
-   "w": 67,
-   "h": 70
+  "map_anchor_name": {
+   "file": "map_anchor_name.png",
+   "w": 165,
+   "h": 25,
+   "text": "至冬贝洛沃迪港",
+   "threshold": 0.78,
+   "ownScore": 0.996,
+   "offScore": 0.565,
+   "margin": 0.431,
+   "desc": ""
   },
-  "map_pin_catherine": {
-   "file": "map_pin_catherine.png",
-   "src": "images/23.png",
-   "box": [
-    1987,
-    1012,
-    2036,
-    1066
-   ],
-   "w": 49,
-   "h": 54
+  "map_anchor_desc": {
+   "file": "map_anchor_desc.png",
+   "w": 375,
+   "h": 28,
+   "text": "沿着一定的脉络，散落在大陆上的奇怪装置",
+   "threshold": 0.8,
+   "ownScore": 0.988,
+   "offScore": 0.617,
+   "margin": 0.371,
+   "desc": ""
   },
-  "map_zoom_plus": {
-   "file": "map_zoom_plus.png",
-   "src": "images/23.png",
-   "box": [
-    67,
-    856,
-    121,
-    904
-   ],
-   "w": 54,
-   "h": 48
+  "paimon_ar_label": {
+   "file": "paimon_ar_label.png",
+   "w": 91,
+   "h": 31,
+   "text": "冒险等阶",
+   "threshold": 0.84,
+   "ownScore": 0.991,
+   "offScore": 0.699,
+   "margin": 0.292,
+   "desc": ""
   },
-  "map_zoom_indicator": {
-   "file": "map_zoom_indicator.png",
-   "src": "images/23.png",
-   "box": [
-    72,
-    917,
-    116,
-    955
-   ],
-   "w": 44,
-   "h": 38
+  "paimon_uid": {
+   "file": "paimon_uid.png",
+   "w": 151,
+   "h": 28,
+   "text": "UD 143008066",
+   "threshold": 0.75,
+   "ownScore": 0.983,
+   "offScore": 0.524,
+   "margin": 0.459,
+   "desc": ""
   },
-  "pick_daily_reward": {
-   "file": "pick_daily_reward.png",
-   "src": "images/24.png",
-   "box": [
-    2563,
-    974,
-    2639,
-    1047
-   ],
-   "w": 76,
-   "h": 73
+  "paimon_signature": {
+   "file": "paimon_signature.png",
+   "w": 87,
+   "h": 31,
+   "text": "暂无签名",
+   "threshold": 0.84,
+   "ownScore": 0.998,
+   "offScore": 0.688,
+   "margin": 0.31,
+   "desc": ""
   },
-  "pick_daily_expedition": {
-   "file": "pick_daily_expedition.png",
-   "src": "images/24.png",
-   "box": [
-    2560,
-    1272,
-    2639,
-    1348
-   ],
-   "w": 79,
-   "h": 76
+  "paimon_birthday": {
+   "file": "paimon_birthday.png",
+   "w": 55,
+   "h": 34,
+   "text": "生日",
+   "threshold": 0.85,
+   "ownScore": 0.992,
+   "offScore": 0.703,
+   "margin": 0.289,
+   "desc": ""
   },
-  "box_text_pick_daily_reward": {
-   "file": "box_text_pick_daily_reward.png",
-   "src": "images/24.png",
-   "box": [
-    2658,
-    971,
-    3004,
-    1050
-   ],
-   "w": 346,
-   "h": 79
+  "char_element_name": {
+   "file": "char_element_name.png",
+   "w": 154,
+   "h": 31,
+   "text": "火元素/玛薇卡",
+   "threshold": 0.77,
+   "ownScore": 0.998,
+   "offScore": 0.537,
+   "margin": 0.462,
+   "desc": ""
   },
-  "box_text_pick_daily_expedition": {
-   "file": "box_text_pick_daily_expedition.png",
-   "src": "images/24.png",
-   "box": [
-    2645,
-    1269,
-    2924,
-    1345
-   ],
-   "w": 279,
-   "h": 76
+  "char_tab_attr": {
+   "file": "char_tab_attr.png",
+   "w": 87,
+   "h": 50,
+   "text": "属性",
+   "threshold": 0.85,
+   "ownScore": 0.999,
+   "offScore": 0.703,
+   "margin": 0.296,
+   "desc": ""
   },
-  "dispatch_again": {
-   "file": "dispatch_again.png",
-   "src": "images/25.png",
-   "box": [
-    1979,
-    1992,
-    2068,
-    2084
-   ],
-   "w": 89,
-   "h": 92
-  },
-  "claim_all": {
-   "file": "claim_all.png",
-   "src": "images/26.png",
-   "box": [
-    108,
-    1998,
-    190,
-    2084
-   ],
-   "w": 82,
-   "h": 86
-  },
-  "battle_pass_claim_all": {
-   "file": "battle_pass_claim_all.png",
-   "src": "images/27.png",
-   "box": [
-    3235,
-    1925,
-    3321,
-    1989
-   ],
-   "w": 86,
-   "h": 64
-  },
-  "battle_pass_quests": {
-   "file": "battle_pass_quests.png",
-   "src": "images/27.png",
-   "box": [
-    1859,
-    0,
-    2014,
-    143
-   ],
-   "w": 155,
-   "h": 143
-  },
-  "top_right_close_btn": {
-   "file": "top_right_close_btn.png",
-   "src": "images/27.png",
-   "box": [
-    3654,
-    60,
-    3717,
-    130
-   ],
-   "w": 63,
-   "h": 70
-  },
-  "box_mail": {
-   "file": "box_mail.png",
-   "src": "images/28.png",
-   "box": [
-    25,
-    1136,
-    181,
-    1275
-   ],
-   "w": 156,
-   "h": 139
-  },
-  "esc_achievements": {
-   "file": "esc_achievements.png",
-   "src": "images/28.png",
-   "box": [
-    1253,
-    736,
-    1411,
-    888
-   ],
-   "w": 158,
-   "h": 152
-  },
-  "daily_claim_gift": {
-   "file": "daily_claim_gift.png",
-   "src": "images/29.png",
-   "box": [
-    3035,
-    1440,
-    3165,
-    1573
-   ],
-   "w": 130,
-   "h": 133
-  },
-  "box_commission": {
-   "file": "box_commission.png",
-   "src": "images/29.png",
-   "box": [
-    441,
-    558,
-    771,
-    764
-   ],
-   "w": 330,
-   "h": 206
-  },
-  "domain_map_arrow_east": {
-   "file": "domain_map_arrow_east.png",
-   "src": "images/30.png",
-   "box": [
-    296,
-    210,
-    373,
-    289
-   ],
+  "char_tab_weapon": {
+   "file": "char_tab_weapon.png",
    "w": 77,
-   "h": 79
+   "h": 44,
+   "text": "武器",
+   "threshold": 0.81,
+   "ownScore": 0.99,
+   "offScore": 0.628,
+   "margin": 0.362,
+   "desc": ""
   },
-  "mini_map_teleport": {
-   "file": "mini_map_teleport.png",
-   "src": "images/31.png",
-   "box": [
-    290,
-    207,
-    312,
-    234
-   ],
-   "w": 22,
-   "h": 27
+  "char_tab_artifact": {
+   "file": "char_tab_artifact.png",
+   "w": 102,
+   "h": 43,
+   "text": "圣遗物",
+   "threshold": 0.8,
+   "ownScore": 0.996,
+   "offScore": 0.596,
+   "margin": 0.4,
+   "desc": ""
   },
-  "mini_map_catherine": {
-   "file": "mini_map_catherine.png",
-   "src": "images/31.png",
-   "box": [
-    356,
-    176,
-    387,
-    206
-   ],
-   "w": 31,
-   "h": 30
+  "char_tab_constellation": {
+   "file": "char_tab_constellation.png",
+   "w": 121,
+   "h": 40,
+   "text": "命之座",
+   "threshold": 0.76,
+   "ownScore": 0.984,
+   "offScore": 0.527,
+   "margin": 0.457,
+   "desc": ""
   },
-  "mini_map_craft": {
-   "file": "mini_map_craft.png",
-   "src": "images/31.png",
-   "box": [
-    428,
-    222,
-    463,
-    252
-   ],
-   "w": 35,
-   "h": 30
+  "char_tab_talent": {
+   "file": "char_tab_talent.png",
+   "w": 78,
+   "h": 43,
+   "text": "天赋",
+   "threshold": 0.84,
+   "ownScore": 0.999,
+   "offScore": 0.673,
+   "margin": 0.326,
+   "desc": ""
   },
-  "box_mini_map": {
-   "file": "box_mini_map.png",
-   "src": "images/31.png",
-   "box": [
-    136,
-    48,
-    546,
-    466
-   ],
-   "w": 410,
-   "h": 418
+  "mail_title": {
+   "file": "mail_title.png",
+   "w": 110,
+   "h": 31,
+   "text": "邮件珍藏盒",
+   "threshold": 0.82,
+   "ownScore": 0.998,
+   "offScore": 0.638,
+   "margin": 0.36,
+   "desc": ""
+  },
+  "mail_count": {
+   "file": "mail_count.png",
+   "w": 175,
+   "h": 29,
+   "text": "邮件数 44/1000",
+   "threshold": 0.75,
+   "ownScore": 0.991,
+   "offScore": 0.5,
+   "margin": 0.492,
+   "desc": ""
+  },
+  "combat_challenge_hint": {
+   "file": "combat_challenge_hint.png",
+   "w": 317,
+   "h": 45,
+   "text": "在300秒内击败4只怪物",
+   "threshold": 0.75,
+   "ownScore": 0.998,
+   "offScore": 0.51,
+   "margin": 0.487,
+   "desc": ""
+  },
+  "settle_success": {
+   "file": "settle_success.png",
+   "w": 299,
+   "h": 92,
+   "text": "挑战成功",
+   "threshold": 0.72,
+   "ownScore": 1.0,
+   "offScore": 0.331,
+   "margin": 0.668,
+   "desc": ""
+  },
+  "settle_achieved": {
+   "file": "settle_achieved.png",
+   "w": 131,
+   "h": 49,
+   "text": "挑战达成",
+   "threshold": 0.82,
+   "ownScore": 0.997,
+   "offScore": 0.647,
+   "margin": 0.35,
+   "desc": ""
   }
  }
 }

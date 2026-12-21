@@ -183,35 +183,68 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         binding.btnTest.setOnClickListener {
             val d = device ?: return@setOnClickListener
             Thread({
-                appendLog("自检：抓帧中…")
+                appendLog("=== 自检开始 ===")
+
+                appendLog("[1/4] 抓帧")
                 val f = d.grabFrame()
                 if (f == null) {
-                    appendLog("自检失败：无法抓帧")
+                    appendLog("  失败：无法抓帧")
                     return@Thread
                 }
-                appendLog("自检成功：帧 ${f.width}x${f.height}")
-                TemplateLibrary.load()
-                for (n in listOf("top_right_book", "box_mini_map", "btn_ok", "f")) {
-                    val m = TemplateLibrary.match(f, n, 0.7)
-                    appendLog("  模板 $n -> ${m?.let { "命中 ${"%.3f".format(it.score)} @(${it.x},${it.y})" } ?: "未命中"}")
+                appendLog("  帧 ${f.width}x${f.height}")
+
+                appendLog("[2/4] 模板库")
+                if (!TemplateLibrary.isLoaded()) d.prepareTemplates()
+                val names = TemplateLibrary.names()
+                appendLog("  已加载 ${names.size} 个，参考系 ${TemplateLibrary.refWidth}x${TemplateLibrary.refHeight}")
+                if (names.isEmpty()) {
+                    appendLog("  模板为空，终止")
+                    f.release()
+                    return@Thread
                 }
-                if (d.yoloReady()) {
-                    val boxes = d.detectTree(f)
-                    appendLog("  YOLO 检测到 ${boxes.size} 个目标")
-                    boxes.take(3).forEach {
-                        appendLog("    ${it.label} ${"%.2f".format(it.score)} @(${it.x.toInt()},${it.y.toInt()}) ${it.w.toInt()}x${it.h.toInt()}")
+
+                appendLog("[3/4] 全模板匹配（阈值取自交叉验证）")
+                var hit = 0
+                val matched = ArrayList<String>()
+                for (n in names) {
+                    val th = TemplateLibrary.thresholdOf(n)
+                    val m = TemplateLibrary.match(f, n, th)
+                    if (m != null) {
+                        hit++
+                        matched.add(n)
+                        appendLog("  命中 $n score=${"%.3f".format(m.score)} th=${"%.2f".format(th)} ref=(${m.x},${m.y}) real=(${m.realCenterX()},${m.realCenterY()})")
                     }
                 }
-                appendLog("自检：OCR 识别中…")
+                if (hit == 0) {
+                    appendLog("  无模板命中：画面不在已知界面")
+                } else {
+                    appendLog("  命中 $hit / ${names.size}")
+                    val multi = ArrayList<String>()
+                    for (n in matched) {
+                        val all = TemplateLibrary.matchAll(f, n, TemplateLibrary.thresholdOf(n))
+                        if (all.size > 1) multi.add("$n x${all.size}")
+                    }
+                    if (multi.isNotEmpty()) appendLog("  同帧多命中：${multi.joinToString(", ")}")
+                }
+
+                appendLog("[4/4] OCR")
                 if (!d.ocrReady()) d.prepareOcr()
                 val texts = d.recognize(f)
-                appendLog("  OCR 识别到 ${texts.size} 行文本")
-                texts.take(15).forEach {
-                    appendLog("    [${"%.2f".format(it.score)}] ${it.text} @(${it.x},${it.y},${it.w}x${it.h})")
+                appendLog("  识别到 ${texts.size} 行")
+                texts.take(12).forEach {
+                    appendLog("    [${"%.2f".format(it.score)}] ${it.text}")
                 }
+
+                appendLog("--- 触控自检（点击画面中心）---")
+                val cx = f.width / 2f
+                val cy = f.height / 2f
+                val ok = InputDispatcher.tap(cx, cy, 40)
+                appendLog("  tap 返回 $ok @(${cx.toInt()},${cy.toInt()})")
+
                 f.release()
-                appendLog("自检结束")
+                appendLog("=== 自检结束 ===")
             }, "okgi-selftest").start()
+        }
         }
     }
 
