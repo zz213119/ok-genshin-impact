@@ -6,7 +6,7 @@ import android.os.Build
 import com.okgi.gi.core.GiConfig
 import com.okgi.gi.core.LogBus
 import com.okgi.gi.vision.TemplateLibrary
-import org.lsposed.hiddenapibypass.LSPass
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 import org.opencv.android.OpenCVLoader
 import rikka.shizuku.ShizukuProvider
 
@@ -15,7 +15,7 @@ class App : Application() {
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            runCatching { LSPass.setHiddenApiExemptions("") }
+            runCatching { HiddenApiBypass.addHiddenApiExemptions("") }
                 .onFailure { LogBus.w("App", "hidden api bypass failed: ${it.javaClass.simpleName}") }
         }
     }
