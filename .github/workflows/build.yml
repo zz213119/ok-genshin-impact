@@ -1,0 +1,92 @@
+name: Build OK-GI Android
+
+on:
+  push:
+    branches: [ master, main, android ]
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Build type'
+        required: true
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Grant execute permission
+        run: chmod +x gradlew || true
+
+      - name: Build with Gradle
+        run: |
+          if [ "${{ github.event.inputs.build_type }}" = "debug" ]; then
+            gradle :app:assembleDebug --stacktrace --no-daemon
+          else
+            gradle :app:assembleRelease --stacktrace --no-daemon
+          fi
+
+      - name: Sign release APK
+        if: ${{ github.event.inputs.build_type != 'debug' }}
+        run: |
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          if [ ! -d "$BT" ]; then
+            BT=$(ls -d $ANDROID_HOME/build-tools/* | tail -1)
+          fi
+          UNSIGNED=$(find app/build/outputs/apk/release -name "*-unsigned.apk" | head -1)
+          if [ -z "$UNSIGNED" ]; then
+            UNSIGNED=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
+          fi
+          echo "unsigned=$UNSIGNED"
+          keytool -genkeypair -v -keystore okgi.jks -alias okgi -keyalg RSA -keysize 2048 \
+            -validity 10000 -storepass okgi2024 -keypass okgi2024 \
+            -dname "CN=OKGI, OU=Android, O=OKGI, L=CN, S=CN, C=CN"
+          ${BT}/zipalign -v -p 4 "$UNSIGNED" aligned.apk
+          ${BT}/apksigner sign --ks okgi.jks --ks-pass pass:okgi2024 \
+            --key-pass pass:okgi2024 --out OKGI-signed.apk aligned.apk
+          ${BT}/apksigner verify --verbose OKGI-signed.apk
+
+      - name: Upload release APK
+        if: ${{ github.event.inputs.build_type != 'debug' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: OKGI-release-apk
+          path: OKGI-signed.apk
+          retention-days: 30
+
+      - name: Upload debug APK
+        if: ${{ github.event.inputs.build_type == 'debug' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: OKGI-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 30
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            app/build/outputs/logs/
+            build/reports/
+          retention-days: 7

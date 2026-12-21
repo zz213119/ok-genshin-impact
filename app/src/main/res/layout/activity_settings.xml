@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#101418"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="设置"
+            android:textColor="#E8EDF2"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="模板匹配阈值（0.5 - 0.95）"
+            android:textColor="#B0BEC5" />
+
+        <EditText
+            android:id="@+id/et_threshold"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#1A2028"
+            android:inputType="numberDecimal"
+            android:padding="10dp"
+            android:textColor="#E8EDF2" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="点击间隔（毫秒）"
+            android:textColor="#B0BEC5" />
+
+        <EditText
+            android:id="@+id/et_click_delay"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#1A2028"
+            android:inputType="number"
+            android:padding="10dp"
+            android:textColor="#E8EDF2" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="主循环间隔（毫秒）"
+            android:textColor="#B0BEC5" />
+
+        <EditText
+            android:id="@+id/et_loop_interval"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#1A2028"
+            android:inputType="number"
+            android:padding="10dp"
+            android:textColor="#E8EDF2" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="战斗序列（1-4 切人, E 战技, L 长按战技, Q 爆发, A 普攻）"
+            android:textColor="#B0BEC5" />
+
+        <EditText
+            android:id="@+id/et_combat"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#1A2028"
+            android:padding="10dp"
+            android:textColor="#E8EDF2" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="秘境轮数"
+            android:textColor="#B0BEC5" />
+
+        <EditText
+            android:id="@+id/et_dungeon_runs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#1A2028"
+            android:inputType="number"
+            android:padding="10dp"
+            android:textColor="#E8EDF2" />
+
+        <CheckBox
+            android:id="@+id/cb_double"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="使用双倍树脂"
+            android:textColor="#B0BEC5" />
+
+        <CheckBox
+            android:id="@+id/cb_pick"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="启用自动拾取"
+            android:textColor="#B0BEC5" />
+
+        <CheckBox
+            android:id="@+id/cb_dialog"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="启用自动剧情"
+            android:textColor="#B0BEC5" />
+
+        <CheckBox
+            android:id="@+id/cb_yolo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="启用 YOLO 古树检测"
+            android:textColor="#B0BEC5" />
+
+        <Button
+            android:id="@+id/btn_save"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:backgroundTint="#2E7D32"
+            android:text="保存" />
+
+        <Button
+            android:id="@+id/btn_back"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="返回" />
+
+    </LinearLayout>
+</ScrollView>

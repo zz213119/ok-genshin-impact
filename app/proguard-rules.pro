@@ -1,0 +1,8 @@
+-keep class com.okgi.gi.shizuku.** { *; }
+-keep class com.okgi.gi.touch.** { *; }
+-keep class rikka.shizuku.** { *; }
+-keep class moe.shizuku.** { *; }
+-dontwarn org.opencv.**
+-dontwarn ai.onnxruntime.**
+-dontwarn rikka.shizuku.**
+-dontwarn moe.shizuku.**
