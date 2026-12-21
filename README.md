@@ -44,6 +44,8 @@ gh run download               # 下载 artifact：OKGI-release-apk / OKGI-debug-
 gh workflow run build.yml -f build_type=debug
 ```
 
+签名用仓库 Secrets `SIGNING_KEYSTORE_BASE64` / `SIGNING_PASSWORD`（PKCS12，别名 `okgi`）。换密钥时同步改 workflow 里的 `CERT_SHA256`。
+
 ## 运行
 
 1. 安装 APK，首次打开授予通知权限。

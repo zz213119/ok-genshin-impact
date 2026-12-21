@@ -45,40 +45,33 @@ jobs:
             gradle :app:assembleRelease --stacktrace --no-daemon
           fi
 
-      - name: Sign release APK
-        if: ${{ github.event.inputs.build_type != 'debug' }}
+      # 固定签名：密钥库在仓库 Secrets 里，证书指纹不符直接让构建失败
+      - name: Sign APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.SIGNING_PASSWORD }}
+          CERT_SHA256: 681e0f4f9d8a83aaf2ed306f6bff65b413152fab491739ec8e814105553d121f
         run: |
-          BT="$ANDROID_HOME/build-tools/34.0.0"
-          if [ ! -d "$BT" ]; then
-            BT=$(ls -d $ANDROID_HOME/build-tools/* | tail -1)
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KS_PASS" ]; then
+            echo "::error::缺少 SIGNING_KEYSTORE_BASE64 / SIGNING_PASSWORD"
+            exit 1
           fi
-          UNSIGNED=$(find app/build/outputs/apk/release -name "*-unsigned.apk" | head -1)
-          if [ -z "$UNSIGNED" ]; then
-            UNSIGNED=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
-          fi
-          echo "unsigned=$UNSIGNED"
-          keytool -genkeypair -v -keystore okgi.jks -alias okgi -keyalg RSA -keysize 2048 \
-            -validity 10000 -storepass okgi2024 -keypass okgi2024 \
-            -dname "CN=OKGI, OU=Android, O=OKGI, L=CN, S=CN, C=CN"
-          ${BT}/zipalign -v -p 4 "$UNSIGNED" aligned.apk
-          ${BT}/apksigner sign --ks okgi.jks --ks-pass pass:okgi2024 \
-            --key-pass pass:okgi2024 --out OKGI-signed.apk aligned.apk
-          ${BT}/apksigner verify --verbose OKGI-signed.apk
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          APK=$(find app/build/outputs/apk -name "*.apk" | head -1)
+          KS="$RUNNER_TEMP/okgi.p12"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
+          ${BT}/zipalign -p 4 "$APK" aligned.apk
+          ${BT}/apksigner sign --ks "$KS" --ks-key-alias okgi --ks-pass env:KS_PASS \
+            --key-pass env:KS_PASS --out OKGI-signed.apk aligned.apk
+          rm -f "$KS"
+          ${BT}/apksigner verify --print-certs OKGI-signed.apk | tee certs.txt
+          grep -q "$CERT_SHA256" certs.txt
 
-      - name: Upload release APK
-        if: ${{ github.event.inputs.build_type != 'debug' }}
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: OKGI-release-apk
+          name: OKGI-${{ github.event.inputs.build_type || 'release' }}-apk
           path: OKGI-signed.apk
-          retention-days: 30
-
-      - name: Upload debug APK
-        if: ${{ github.event.inputs.build_type == 'debug' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: OKGI-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
           retention-days: 30
 
       - name: Upload build logs on failure
