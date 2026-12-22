@@ -121,8 +121,13 @@ class ShellService : ITouchService.Stub {
             val p = DisplayMetrics()
             @Suppress("DEPRECATION")
             d?.getRealMetrics(p)
+            val rot = d?.rotation ?: Surface.ROTATION_0
             if (p.widthPixels > 0) {
-                ScreenSize(p.widthPixels, p.heightPixels, d?.rotation ?: Surface.ROTATION_0)
+                // getRealMetrics 给的是自然方向尺寸，横屏时要交换宽高
+                val rotated = rot == Surface.ROTATION_90 || rot == Surface.ROTATION_270
+                val w = if (rotated) p.heightPixels else p.widthPixels
+                val h = if (rotated) p.widthPixels else p.heightPixels
+                ScreenSize(w, h, rot)
             } else {
                 fromShell()
             }
@@ -142,21 +147,20 @@ class ShellService : ITouchService.Stub {
     }
 
     override fun capture(): ParcelFileDescriptor? {
+        // 用临时文件而不是管道：ParcelFileDescriptor 管道跨进程序列化时读端容易阻塞，
+        // screencap 未写完时调用方会一直卡在 read 上，表现为抓帧静默返回 null。
+        val tmp = java.io.File("/data/local/tmp/okgi_cap.raw")
         return try {
-            val pipe = ParcelFileDescriptor.createPipe()
-            val proc = ProcessBuilder("screencap").start()
-            thread(name = "okgi-screencap") {
-                try {
-                    ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { out ->
-                        proc.inputStream.use { it.copyTo(out, 1 shl 16) }
-                    }
-                    proc.waitFor()
-                } catch (t: Throwable) {
-                    log("screencap pipe failed: ${t.message}")
-                    proc.destroy()
-                }
+            tmp.delete()
+            val proc = ProcessBuilder("sh", "-c", "screencap > " + tmp.absolutePath)
+                .redirectErrorStream(true).start()
+            proc.waitFor()
+            val len = if (tmp.exists()) tmp.length() else 0L
+            if (len < 16L) {
+                log("capture empty: exit=" + proc.exitValue() + " len=" + len)
+                return null
             }
-            pipe[0]
+            ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY)
         } catch (t: Throwable) {
             log("capture failed: ${t.javaClass.simpleName} ${t.message}")
             null

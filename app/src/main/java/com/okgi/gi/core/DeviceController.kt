@@ -137,7 +137,11 @@ class DeviceController(private val context: Context) {
     }.onFailure { LogBus.w("Device", "截图失败: ${it.message}") }.getOrNull()
 
     fun grabFrame(): Frame? {
-        val frame = privilegedCapture() ?: if (projection.isReady()) projection.grabFrame() else null
+        var frame = privilegedCapture()
+        if (frame == null) {
+            if (projection.isReady()) frame = projection.grabFrame()
+            if (frame == null) LogBus.w("Device", "抓帧失败：privileged 与 projection 都返回空")
+        }
         if (frame != null) syncSize(frame.width, frame.height)
         return frame
     }
