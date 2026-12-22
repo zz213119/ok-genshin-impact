@@ -74,6 +74,31 @@ jobs:
           path: OKGI-signed.apk
           retention-days: 30
 
+      # artifact 存储从部分网络下载极慢，额外把 APK 拆片推到独立分支，便于用 git 拉取
+      - name: Publish APK to apk-dist branch
+        run: |
+          set -e
+          SZ=$(stat -c %s OKGI-signed.apk)
+          PIECE=1048576
+          N=$(( (SZ + PIECE - 1) / PIECE ))
+          echo "apk=$SZ bytes, pieces=$N"
+          W=$RUNNER_TEMP/dist
+          rm -rf "$W"; mkdir -p "$W/pieces"
+          split -b $PIECE -d -a 4 OKGI-signed.apk "$W/pieces/p"
+          sha256sum OKGI-signed.apk > "$W/sha256.txt"
+          printf "size=%s\npiece=%s\ncount=%s\n" "$SZ" "$PIECE" "$N" > "$W/meta.txt"
+          cat "$W/sha256.txt"
+          cd "$W"
+          git init -q
+          git config user.name "zz213119"
+          git config user.email "zz213119@users.noreply.github.com"
+          git checkout -q -b apk-dist
+          git add -A
+          git commit -q -m "apk dist ${GITHUB_SHA:0:7}"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git"
+          git push -q -f origin apk-dist
+          echo "pushed apk-dist"
+
       - name: Upload build logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
