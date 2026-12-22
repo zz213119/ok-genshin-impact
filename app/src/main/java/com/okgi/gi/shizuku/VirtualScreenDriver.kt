@@ -77,9 +77,10 @@ class VirtualScreenDriver {
                 }
             }, handler)
 
+            // PUBLIC=1, OWN_CONTENT_ONLY=16, SUPPORTS_TOUCH=128（后者是隐藏常量，直接写字面值）
             val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH
+                128
 
             val vd = dm.createVirtualDisplay(
                 name,
