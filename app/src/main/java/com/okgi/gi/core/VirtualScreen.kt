@@ -84,10 +84,10 @@ object VirtualScreen {
      * 抓一帧。返回 screencap 原始格式字节，交给 RawScreencap.decode 解析。
      * 失败返回 null（不抛异常，调用方回退到主屏抓帧）。
      */
-    fun grabRawBytes(): ByteArray? {
+    fun grabRawBytes(path: String? = null): ByteArray? {
         val svc = ShizukuBridge.touchService() ?: return null
         if (runCatching { svc.virtualScreenReady() }.getOrDefault(false) != true) return null
-        val req = CaptureRequest(width(), height())
+        val req = CaptureRequest(width(), height(), path ?: "")
         val fd: ParcelFileDescriptor = runCatching { svc.captureVirtual(req) }.getOrNull() ?: return null
         return try {
             ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
@@ -116,5 +116,14 @@ object VirtualScreen {
             LogBus.w("VScreen", "启动 $pkg 到 display $id 失败: ${out.take(160)}")
         }
         return false
+    }
+
+    /** 取虚拟屏对应的 Display 对象，供 Presentation 预览使用 */
+    fun resolveDisplay(context: android.content.Context): android.view.Display? {
+        val id = displayId()
+        if (id <= 0) return null
+        val dm = context.getSystemService(android.content.Context.DISPLAY_SERVICE)
+            as? android.hardware.display.DisplayManager ?: return null
+        return runCatching { dm.getDisplay(id) }.getOrNull()
     }
 }

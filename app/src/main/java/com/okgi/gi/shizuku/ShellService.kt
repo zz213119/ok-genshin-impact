@@ -238,7 +238,8 @@ class ShellService : ITouchService.Stub {
             log("captureVirtual: 虚拟屏未就绪")
             return null
         }
-        val tmp = java.io.File("/data/local/tmp/okgi_vcap.raw")
+        val p = req?.path
+        val tmp = java.io.File(if (p.isNullOrBlank()) "/data/local/tmp/okgi_vcap.raw" else p)
         return try {
             val len = vscreen.grabTo(tmp.absolutePath)
             if (len <= 16L) {

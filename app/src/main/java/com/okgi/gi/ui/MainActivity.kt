@@ -33,6 +33,8 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
 
     private lateinit var binding: ActivityMainBinding
     private var device: DeviceController? = null
+    /** 虚拟屏预览悬浮窗 */
+    private var vsOverlay: VirtualScreenOverlay? = null
     private val logLines = ArrayList<String>()
 
     private val projectionLauncher = registerForActivityResult(
@@ -169,29 +171,7 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
             }, "okgi-shot").start()
         }
 
-        binding.btnVscreen.setOnClickListener {
-            val d = device ?: DeviceController(this).also { device = it }
-            appendLog("=== 启动虚拟屏 ===")
-            Thread({
-                if (ShizukuBridge.connect() == ShizukuBridge.Mode.NONE) {
-                    appendLog("  失败：没有 Shizuku / root")
-                    return@Thread
-                }
-                d.usePrivilegedShell()
-                val ok = d.setupVirtualScreen()
-                if (ok) {
-                    InputDispatcher.targetDisplayId = VirtualScreen.displayId()
-                    InputDispatcher.screenWidth = VirtualScreen.width()
-                    InputDispatcher.screenHeight = VirtualScreen.height()
-                    appendLog("  虚拟屏 display=${VirtualScreen.displayId()} ${VirtualScreen.width()}x${VirtualScreen.height()}")
-                    appendLog("  游戏已移入，等 15 秒加载")
-                    Thread.sleep(15000)
-                } else {
-                    appendLog("  虚拟屏启动失败，见上方日志")
-                }
-                runOnUiThread { refreshState() }
-            }, "okgi-vscreen").start()
-        }
+        binding.btnVscreen.setOnClickListener { toggleVirtualScreen() }
         binding.btnSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
@@ -250,6 +230,74 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
     private fun shotPath(): String {
         val dir = getExternalFilesDir("shots")?.absolutePath ?: cacheDir.absolutePath
         return "$dir/shot_${System.currentTimeMillis()}.png"
+    }
+
+    /**
+     * 虚拟屏 + 预览窗 的开关。
+     * 开着就全部关掉（悬浮窗 + 虚拟屏），关着就建立并显示。
+     */
+    private fun toggleVirtualScreen() {
+        val overlay = vsOverlay ?: VirtualScreenOverlay(this).also { vsOverlay = it }
+
+        // 已在运行 -> 关闭
+        if (overlay.isShowing() || VirtualScreen.isReady()) {
+            appendLog("=== 关闭虚拟屏 ===")
+            overlay.hide()
+            InputDispatcher.targetDisplayId = 0
+            VirtualScreen.destroy()
+            binding.btnVscreen.text = "启动虚拟屏"
+            binding.btnVscreen.backgroundTintList =
+                android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#2E7D32"))
+            appendLog("  已关闭，注入目标切回主屏")
+            refreshState()
+            return
+        }
+
+        val d = device ?: DeviceController(this).also { device = it }
+        appendLog("=== 启动虚拟屏 ===")
+        binding.btnVscreen.text = "关闭虚拟屏"
+        binding.btnVscreen.backgroundTintList =
+            android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#C62828"))
+
+        Thread({
+            if (ShizukuBridge.connect() == ShizukuBridge.Mode.NONE) {
+                appendLog("  失败：没有 Shizuku / root")
+                runOnUiThread { binding.btnVscreen.text = "启动虚拟屏" }
+                return@Thread
+            }
+            d.usePrivilegedShell()
+            val ok = d.setupVirtualScreen()
+            if (!ok) {
+                appendLog("  虚拟屏启动失败，见上方日志")
+                runOnUiThread {
+                    binding.btnVscreen.text = "启动虚拟屏"
+                    binding.btnVscreen.backgroundTintList =
+                        android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#2E7D32"))
+                }
+                return@Thread
+            }
+
+            val id = VirtualScreen.displayId()
+            InputDispatcher.targetDisplayId = id
+            InputDispatcher.screenWidth = VirtualScreen.width()
+            InputDispatcher.screenHeight = VirtualScreen.height()
+            appendLog("  虚拟屏 display=$id ${VirtualScreen.width()}x${VirtualScreen.height()}")
+            appendLog("  游戏已移入，等 12 秒加载")
+
+            // 预览窗必须在主线程建，且要等 display 真正可用
+            runOnUiThread {
+                val disp = VirtualScreen.resolveDisplay(this)
+                if (disp == null) {
+                    appendLog("  预览窗：拿不到 Display 对象")
+                } else {
+                    val shown = overlay.show(disp, "虚拟屏 $id · ${VirtualScreen.width()}x${VirtualScreen.height()}")
+                    appendLog(if (shown) "  预览窗已弹出（右上角，可拖动，右上 X 关闭）" else "  预览窗弹出失败，看 OKGI/Overlay 日志")
+                }
+            }
+
+            Thread.sleep(12000)
+            runOnUiThread { refreshState() }
+        }, "okgi-vscreen").start()
     }
 
     /** 在后台线程连接后端（主线程等待会死锁），成功后回到主线程执行 */
@@ -319,6 +367,7 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         sb.appendLine("屏幕：${InputDispatcher.screenWidth}x${InputDispatcher.screenHeight}")
         sb.appendLine("虚拟屏：${if (VirtualScreen.isReady()) "运行中 display=${VirtualScreen.displayId()} ${VirtualScreen.width()}x${VirtualScreen.height()}" else "未启动"}")
         sb.appendLine("注入目标：${if (InputDispatcher.targetDisplayId > 0) "display ${InputDispatcher.targetDisplayId}" else "主屏"}")
+        sb.appendLine("预览窗：${if (vsOverlay?.isShowing() == true) "显示中" else "未显示"}")
         binding.tvState.text = sb.toString()
     }
 
@@ -354,6 +403,8 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
     }
 
     override fun onDestroy() {
+        runCatching { vsOverlay?.hide() }
+        vsOverlay = null
         runCatching {
             Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
             Shizuku.removeBinderReceivedListener(shizukuBinderListener)
