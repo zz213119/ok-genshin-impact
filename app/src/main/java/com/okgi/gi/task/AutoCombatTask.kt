@@ -5,7 +5,7 @@ import com.okgi.gi.input.InputDispatcher
 
 /**
  * 自动战斗。序列语法与桌面版一致：数字=切角色，E=元素战技，L=长按战技，Q=元素爆发，A=普通攻击。
- * 按钮坐标是横屏下的估计值（比例），需按真机战斗截图校准。
+ * 按钮坐标已在真机 2800x1260 横屏上逐键点击验证（小地图/普攻/战技/派蒙头像四组全部命中）。
  */
 class AutoCombatTask(
     device: DeviceController,
@@ -17,11 +17,11 @@ class AutoCombatTask(
     override val name: String = "自动战斗"
 
     private fun buttonRatio(token: Char): Pair<Float, Float>? = when (token) {
-        'A' -> 0.885f to 0.815f
-        'E', 'L' -> 0.800f to 0.870f
-        'Q' -> 0.930f to 0.700f
-        'F' -> 0.620f to 0.550f
-        '1', '2', '3', '4' -> 0.915f to (0.255f + (token - '1') * 0.105f)
+        'A' -> 0.780f to 0.728f
+        'E', 'L' -> 0.730f to 0.633f
+        'Q' -> 0.623f to 0.617f
+        'F' -> 0.915f to 0.711f
+        '1', '2', '3', '4' -> 0.895f to (0.189f + (token - '1') * 0.111f)
         else -> null
     }
 

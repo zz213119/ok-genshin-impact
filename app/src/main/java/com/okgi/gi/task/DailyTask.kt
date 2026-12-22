@@ -14,7 +14,7 @@ class DailyTask(device: DeviceController) : BaseTask(device) {
     /** 打开派蒙菜单；手动先打开菜单也可以 */
     private fun openMenu(): Boolean {
         if (findText("冒险之证", "纪行") != null) return true
-        tapRatio(0.045f, 0.07f)
+        tapRatio(0.055f, 0.042f)
         return waitText("冒险之证", "纪行", timeoutMs = 4000) != null
     }
 
