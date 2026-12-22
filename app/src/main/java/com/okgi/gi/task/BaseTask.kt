@@ -104,7 +104,18 @@ abstract class BaseTask(protected val device: DeviceController) {
     /** 按屏幕比例点击，仅用于没有文字的固定图标 */
     protected fun tapRatio(rx: Float, ry: Float, holdMs: Long = 45) {
         if (isCancelled()) return
-        InputDispatcher.tap(InputDispatcher.screenWidth * rx, InputDispatcher.screenHeight * ry, holdMs)
+        // screenWidth/screenHeight 是当前帧尺寸；若还是竖屏说明没同步，用物理横屏尺寸保底
+        var w = InputDispatcher.screenWidth
+        var h = InputDispatcher.screenHeight
+        if (w <= h) {
+            val pw = InputDispatcher.physicalWidth
+            val ph = InputDispatcher.physicalHeight
+            if (pw > ph) {
+                w = pw
+                h = ph
+            }
+        }
+        InputDispatcher.tap(w * rx, h * ry, holdMs)
     }
 
     protected fun update(progress: Int, text: String) {

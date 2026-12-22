@@ -52,7 +52,11 @@ class DeviceController(private val context: Context) {
         lastFrameHeight = h
         InputDispatcher.screenWidth = w
         InputDispatcher.screenHeight = h
-        LogBus.i("Device", "frame size synced -> ${w}x${h}")
+        if (w >= h) {
+            InputDispatcher.physicalWidth = maxOf(InputDispatcher.physicalWidth, w)
+            InputDispatcher.physicalHeight = maxOf(InputDispatcher.physicalHeight, h)
+        }
+        LogBus.i("Device", "frame size synced -> ${w}x${h} physical=${InputDispatcher.physicalWidth}x${InputDispatcher.physicalHeight}")
     }
 
     fun prepareTemplates() {
@@ -93,12 +97,22 @@ class DeviceController(private val context: Context) {
                 }
             }
         }
-        if (InputDispatcher.screenWidth <= 0) {
+        // 用 wm size 的物理尺寸校正：getScreenSize 给的是当前窗口尺寸，横竖屏切换后会不对
+        runCatching {
             val out = ShizukuBridge.shell("wm size")
-            val m = Regex("(\\d+)x(\\d+)").find(out)
+            val m = Regex("(\\d+)x(\\d+)").find(out.substringAfter("Override", out))
+                ?: Regex("(\\d+)x(\\d+)").find(out)
             if (m != null) {
-                InputDispatcher.screenWidth = m.groupValues[1].toInt()
-                InputDispatcher.screenHeight = m.groupValues[2].toInt()
+                val a = m.groupValues[1].toInt()
+                val b = m.groupValues[2].toInt()
+                if (a > 0 && b > 0) {
+                    InputDispatcher.physicalWidth = a
+                    InputDispatcher.physicalHeight = b
+                    if (InputDispatcher.screenWidth <= 0 || InputDispatcher.screenHeight <= 0) {
+                        InputDispatcher.screenWidth = maxOf(a, b)
+                        InputDispatcher.screenHeight = minOf(a, b)
+                    }
+                }
             }
         }
         LogBus.i("Device", "privileged backend=$backend screen=${InputDispatcher.screenWidth}x${InputDispatcher.screenHeight}")
@@ -169,9 +183,15 @@ class DeviceController(private val context: Context) {
 
     /** 读不到焦点窗口时按“在前台”处理 */
     fun gameInForeground(): Boolean {
-        val out = ShizukuBridge.shell("dumpsys window | grep mCurrentFocus")
-        if (!out.contains("mCurrentFocus")) return true
-        return gamePackages.any { out.contains(it) }
+        // vivo 上 mCurrentFocus 常为 null，优先用 topResumedActivity 判断
+        val out = ShizukuBridge.shell("dumpsys activity activities | grep topResumedActivity")
+        val line = out.lines().firstOrNull { it.contains("topResumedActivity") }
+        if (line != null) {
+            return gamePackages.any { line.contains(it) }
+        }
+        val focus = ShizukuBridge.shell("dumpsys window | grep mCurrentFocus")
+        if (focus.isBlank()) return true
+        return gamePackages.any { focus.contains(it) }
     }
 
     fun detectTree(frame: Frame) = if (yolo.isReady) yolo.detect(frame) else emptyList()

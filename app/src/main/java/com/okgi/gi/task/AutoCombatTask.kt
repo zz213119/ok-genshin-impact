@@ -32,9 +32,15 @@ class AutoCombatTask(
         val holdMs = cfg.combatHoldMs.toLong()
         val seq = combatSequence.uppercase().filter { !it.isWhitespace() }
         while (System.currentTimeMillis() < deadline && !isCancelled()) {
-            if (InputDispatcher.screenWidth <= InputDispatcher.screenHeight || !device.gameInForeground()) {
-                sleep(1000)
-                device.grabFrame()?.release()
+            // 先抓帧：grabFrame 会把真实帧尺寸同步到 InputDispatcher，横竖屏判断依赖它
+            val probe = device.grabFrame()
+            val portrait = InputDispatcher.screenWidth <= InputDispatcher.screenHeight
+            val fg = device.gameInForeground()
+            probe?.release()
+            if (portrait || !fg) {
+                if (portrait) update(0, "等待横屏（当前 ${InputDispatcher.screenWidth}x${InputDispatcher.screenHeight}）")
+                else update(0, "等待游戏回到前台")
+                sleep(800)
                 continue
             }
             for (ch in seq) {

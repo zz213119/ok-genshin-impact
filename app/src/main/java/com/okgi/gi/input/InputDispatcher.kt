@@ -16,6 +16,9 @@ import com.okgi.gi.touch.TouchPacket
 object InputDispatcher {
 
     @Volatile
+    /** 物理屏幕长边/短边，横竖屏切换不影响，用于判断是否横屏 */
+    var physicalWidth: Int = 2800
+    var physicalHeight: Int = 1260
     var screenWidth: Int = 1080
     @Volatile
     var screenHeight: Int = 2400

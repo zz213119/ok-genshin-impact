@@ -14,6 +14,7 @@ class DailyTask(device: DeviceController) : BaseTask(device) {
     /** 打开派蒙菜单；手动先打开菜单也可以 */
     private fun openMenu(): Boolean {
         if (findText("冒险之证", "纪行") != null) return true
+        device.grabFrame()?.release()
         tapRatio(0.055f, 0.042f)
         return waitText("冒险之证", "纪行", timeoutMs = 4000) != null
     }
@@ -31,6 +32,11 @@ class DailyTask(device: DeviceController) : BaseTask(device) {
 
     override fun run() {
         if (!requirePrivileged()) return
+        device.grabFrame()?.release()
+        if (!device.gameInForeground()) {
+            update(100, "游戏不在前台，已停止")
+            return
+        }
         val result = ArrayList<String>()
 
         update(10, "打开派蒙菜单")
