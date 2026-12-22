@@ -30,7 +30,7 @@ import android.widget.TextView
 class VirtualScreenOverlay(private val context: Context) {
 
     private var windowManager: WindowManager? = null
-    private var root: FrameLayout? = null
+    private var root: android.view.View? = null
     private var presentation: Presentation? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var displayId: Int = -1
