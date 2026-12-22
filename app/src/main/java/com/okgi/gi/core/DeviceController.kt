@@ -137,10 +137,20 @@ class DeviceController(private val context: Context) {
     }.onFailure { LogBus.w("Device", "截图失败: ${it.message}") }.getOrNull()
 
     fun grabFrame(): Frame? {
+        // 优先虚拟屏：分辨率固定为参考系，且不受主屏前台影响
+        val vs = VirtualScreen.grabRawBytes()
+        if (vs != null) {
+            val f = RawScreencap.decode(vs)
+            if (f != null) {
+                syncSize(f.width, f.height)
+                return f
+            }
+            LogBus.w("Device", "虚拟屏帧解码失败，回退主屏")
+        }
         var frame = privilegedCapture()
         if (frame == null) {
             if (projection.isReady()) frame = projection.grabFrame()
-            if (frame == null) LogBus.w("Device", "抓帧失败：privileged 与 projection 都返回空")
+            if (frame == null) LogBus.w("Device", "抓帧失败：虚拟屏/privileged/projection 都为空")
         }
         if (frame != null) syncSize(frame.width, frame.height)
         return frame
@@ -185,8 +195,26 @@ class DeviceController(private val context: Context) {
         return false
     }
 
+    /** 建立虚拟屏，并把游戏启动到该 display。返回是否成功 */
+    fun setupVirtualScreen(
+        width: Int = VirtualScreen.DEFAULT_WIDTH,
+        height: Int = VirtualScreen.DEFAULT_HEIGHT,
+        dpi: Int = VirtualScreen.DEFAULT_DPI
+    ): Boolean {
+        val info = VirtualScreen.create(width, height, dpi)
+        if (!info.ok) {
+            LogBus.w("Device", "虚拟屏建立失败: ${info.message}")
+            return false
+        }
+        val moved = VirtualScreen.launchGameToVirtual(gamePackages)
+        if (!moved) LogBus.w("Device", "虚拟屏已建但游戏未能移入，将截到空屏")
+        return moved
+    }
+
     /** 读不到焦点窗口时按“在前台”处理 */
     fun gameInForeground(): Boolean {
+        // 虚拟屏模式下游戏不在主屏前台，只要虚拟屏里抓到帧就算在运行
+        if (VirtualScreen.isReady()) return true
         // vivo 上 mCurrentFocus 常为 null，优先用 topResumedActivity 判断
         val out = ShizukuBridge.shell("dumpsys activity activities | grep topResumedActivity")
         val line = out.lines().firstOrNull { it.contains("topResumedActivity") }

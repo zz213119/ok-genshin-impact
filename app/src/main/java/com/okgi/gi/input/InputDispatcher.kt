@@ -23,9 +23,19 @@ object InputDispatcher {
     @Volatile
     var screenHeight: Int = 2400
 
+    /** 注入目标 display：0 = 主屏，>0 = 虚拟屏 displayId */
+    @Volatile
+    var targetDisplayId: Int = 0
+
     private var lastDownTime = 0L
 
     fun tap(x: Float, y: Float, holdMs: Long = 40): Boolean {
+        // 虚拟屏：一次 input -d 完成点击，不能拆成 down/up（会变两次点击）
+        if (targetDisplayId > 0) {
+            val px = x.toInt()
+            val py = y.toInt()
+            return runShell("input -d $targetDisplayId swipe $px $py $px $py ${holdMs.coerceAtLeast(30)}")
+        }
         if (ShizukuBridge.touchService() == null) {
             // 纯 root 模式：没有原始触摸注入，用原地 swipe 模拟点击
             val px = x.toInt()
@@ -60,8 +70,10 @@ object InputDispatcher {
                 p.pointerId = 0
                 p.downTime = downTime
                 p.eventTime = SystemClock.uptimeMillis()
+                p.displayId = targetDisplayId
                 p.points.add(Point(x, y))
-                svc.injectTouch(p)
+                if (targetDisplayId > 0) svc.injectTouchToDisplay(p, targetDisplayId)
+                else svc.injectTouch(p)
             } catch (t: Throwable) {
                 LogBus.w("Input", "shizuku inject failed: ${t.javaClass.simpleName}")
                 false
@@ -84,6 +96,12 @@ object InputDispatcher {
      * 滑动/拖拽。Shizuku 走原生多点事件序列；root 兜底用 input swipe。
      */
     fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long = 300): Boolean {
+        if (targetDisplayId > 0) {
+            return runShell(
+                "input -d $targetDisplayId swipe ${x1.toInt()} ${y1.toInt()} " +
+                    "${x2.toInt()} ${y2.toInt()} ${durationMs.toInt()}"
+            )
+        }
         val svc = ShizukuBridge.touchService()
         if (svc != null) {
             return try {
@@ -95,8 +113,10 @@ object InputDispatcher {
                     p.action = action
                     p.downTime = downTime
                     p.eventTime = SystemClock.uptimeMillis()
+                    p.displayId = targetDisplayId
                     p.points.add(Point(x, y))
-                    svc.injectTouch(p)
+                    if (targetDisplayId > 0) svc.injectTouchToDisplay(p, targetDisplayId)
+                    else svc.injectTouch(p)
                 }
 
                 emit(MotionEvent.ACTION_DOWN, x1, y1)
@@ -123,6 +143,11 @@ object InputDispatcher {
         swipe(x1, y1, x2, y2, durationMs)
 
     fun longPress(x: Float, y: Float, durationMs: Long = 800): Boolean {
+        if (targetDisplayId > 0) {
+            val px = x.toInt()
+            val py = y.toInt()
+            return runShell("input -d $targetDisplayId swipe $px $py $px $py ${durationMs.toInt()}")
+        }
         val svc = ShizukuBridge.touchService()
         if (svc != null) {
             return try {
@@ -132,8 +157,10 @@ object InputDispatcher {
                     p.action = action
                     p.downTime = downTime
                     p.eventTime = SystemClock.uptimeMillis()
+                    p.displayId = targetDisplayId
                     p.points.add(Point(x, y))
-                    svc.injectTouch(p)
+                    if (targetDisplayId > 0) svc.injectTouchToDisplay(p, targetDisplayId)
+                    else svc.injectTouch(p)
                 }
                 emit(MotionEvent.ACTION_DOWN)
                 Thread.sleep(durationMs)

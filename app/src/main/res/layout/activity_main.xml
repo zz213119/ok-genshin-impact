@@ -68,9 +68,17 @@
             android:orientation="horizontal">
 
             <Button
+                android:id="@+id/btn_vscreen"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:backgroundTint="#2E7D32"
+                android:text="启动虚拟屏" />
+            <Button
                 android:id="@+id/btn_projection"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:text="录屏抓屏" />
 

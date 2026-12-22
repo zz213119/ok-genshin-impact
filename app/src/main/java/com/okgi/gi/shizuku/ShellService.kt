@@ -13,6 +13,8 @@ import com.okgi.gi.touch.ITouchService
 import com.okgi.gi.touch.ScreenSize
 import com.okgi.gi.touch.TouchPacket
 import android.os.ParcelFileDescriptor
+import com.okgi.gi.touch.CaptureRequest
+import com.okgi.gi.touch.VirtualScreenInfo
 import java.lang.reflect.Method
 import kotlin.concurrent.thread
 
@@ -37,6 +39,9 @@ class ShellService : ITouchService.Stub {
     private var inputManager: Any? = null
     private var injectMethod: Method? = null
     private var appContext: Context? = null
+
+    /** 虚拟屏驱动，lazy 避免构造函数里做重活 */
+    private val vscreen: VirtualScreenDriver by lazy { VirtualScreenDriver() }
 
     private fun log(msg: String) {
         android.util.Log.i(
@@ -64,10 +69,31 @@ class ShellService : ITouchService.Stub {
 
     override fun destroy() {
         log("destroy")
+        runCatching { vscreen.destroy() }
         System.exit(0)
     }
 
     override fun injectTouch(packet: TouchPacket): Boolean {
+        // AIDL 老接口：沿用 packet 里的 displayId（默认 0 = 主屏）
+        val raw = packet.displayId
+        return doInject(packet, raw)
+    }
+
+    override fun injectTouchToDisplay(packet: TouchPacket, displayId: Int): Boolean {
+        // displayId <= 0 走原生注入；>0 用系统 input -d，它能真正路由到虚拟屏
+        if (displayId <= 0) return doInject(packet, 0)
+        val pt = packet.points.firstOrNull() ?: return false
+        val x = pt.x.toInt()
+        val y = pt.y.toInt()
+        val out = shell("input -d $displayId swipe $x $y $x $y 40")
+        if (out.contains("Exception") || out.contains("Error")) {
+            log("injectTouchToDisplay 失败: ${out.take(120)}")
+            return false
+        }
+        return true
+    }
+
+    private fun doInject(packet: TouchPacket, targetDisplayId: Int): Boolean {
         val m = injectMethod ?: return false
         val im = inputManager ?: return false
         val points = packet.points
@@ -105,6 +131,8 @@ class ShellService : ITouchService.Stub {
                 InputDevice.SOURCE_TOUCHSCREEN,
                 0
             )
+            // 注意：不要把 displayId 塞进 MotionEvent —— setDisplayId 是隐藏 API，
+            // 在用户服务进程里可能被 hidden API 限制拦下。跨 display 一律走 input -d。
             m.invoke(im, event, 0) as Boolean
         } catch (t: Throwable) {
             log("injectTouch failed: ${t.javaClass.simpleName} ${t.message}")
@@ -175,6 +203,52 @@ class ShellService : ITouchService.Stub {
             out
         } catch (t: Throwable) {
             "err: ${t.message}"
+        }
+    }
+
+    // ==================== 虚拟屏 ====================
+
+    override fun createVirtualScreen(width: Int, height: Int, dpi: Int, name: String): VirtualScreenInfo {
+        val ctx = appContext
+        if (ctx == null) {
+            log("createVirtualScreen: appContext 为空")
+            return VirtualScreenInfo(-1, width, height, dpi, false, "appContext 为空")
+        }
+        val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        if (dm == null) {
+            log("createVirtualScreen: 拿不到 DisplayManager")
+            return VirtualScreenInfo(-1, width, height, dpi, false, "无 DisplayManager")
+        }
+        val info = vscreen.create(dm, width, height, dpi, name)
+        log("createVirtualScreen -> ok=${info.ok} id=${info.displayId} ${info.width}x${info.height} msg=${info.message}")
+        return info
+    }
+
+    override fun destroyVirtualScreen() {
+        runCatching { vscreen.destroy() }
+        log("destroyVirtualScreen")
+    }
+
+    override fun virtualScreenReady(): Boolean = vscreen.isReady()
+
+    override fun virtualScreenDisplayId(): Int = vscreen.currentDisplayId()
+
+    override fun captureVirtual(req: CaptureRequest?): ParcelFileDescriptor? {
+        if (!vscreen.isReady()) {
+            log("captureVirtual: 虚拟屏未就绪")
+            return null
+        }
+        val tmp = java.io.File("/data/local/tmp/okgi_vcap.raw")
+        return try {
+            val len = vscreen.grabTo(tmp.absolutePath)
+            if (len <= 16L) {
+                log("captureVirtual: 无可用帧 len=$len")
+                return null
+            }
+            ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY)
+        } catch (t: Throwable) {
+            log("captureVirtual failed: ${t.javaClass.simpleName} ${t.message}")
+            null
         }
     }
 }

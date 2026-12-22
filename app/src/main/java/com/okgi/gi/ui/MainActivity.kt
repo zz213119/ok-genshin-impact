@@ -16,6 +16,7 @@ import com.okgi.gi.core.AutomationService
 import com.okgi.gi.core.DeviceController
 import com.okgi.gi.core.GiConfig
 import com.okgi.gi.core.LogBus
+import com.okgi.gi.core.VirtualScreen
 import com.okgi.gi.databinding.ActivityMainBinding
 import com.okgi.gi.input.InputDispatcher
 import com.okgi.gi.shizuku.ShizukuBridge
@@ -168,6 +169,29 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
             }, "okgi-shot").start()
         }
 
+        binding.btnVscreen.setOnClickListener {
+            val d = device ?: DeviceController(this).also { device = it }
+            appendLog("=== 启动虚拟屏 ===")
+            Thread({
+                if (ShizukuBridge.connect() == ShizukuBridge.Mode.NONE) {
+                    appendLog("  失败：没有 Shizuku / root")
+                    return@Thread
+                }
+                d.usePrivilegedShell()
+                val ok = d.setupVirtualScreen()
+                if (ok) {
+                    InputDispatcher.targetDisplayId = VirtualScreen.displayId()
+                    InputDispatcher.screenWidth = VirtualScreen.width()
+                    InputDispatcher.screenHeight = VirtualScreen.height()
+                    appendLog("  虚拟屏 display=${VirtualScreen.displayId()} ${VirtualScreen.width()}x${VirtualScreen.height()}")
+                    appendLog("  游戏已移入，等 15 秒加载")
+                    Thread.sleep(15000)
+                } else {
+                    appendLog("  虚拟屏启动失败，见上方日志")
+                }
+                runOnUiThread { refreshState() }
+            }, "okgi-vscreen").start()
+        }
         binding.btnSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
@@ -175,14 +199,21 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         binding.btnTest.setOnClickListener {
             val d = device ?: return@setOnClickListener
             Thread({
-                appendLog("=== 自检开始：切到游戏，6 秒后截图 ===")
+                appendLog("=== 自检开始 ===")
                 if (ShizukuBridge.connect() == ShizukuBridge.Mode.NONE) {
                     appendLog("  失败：没有 Shizuku / root")
                     return@Thread
                 }
                 d.usePrivilegedShell()
-                d.launchGame()
-                Thread.sleep(6000)
+                val vsOk = VirtualScreen.isReady()
+                appendLog("  虚拟屏：${if (vsOk) "就绪 display=${VirtualScreen.displayId()}" else "未启动"}")
+                if (!vsOk) {
+                    d.launchGame()
+                    Thread.sleep(6000)
+                } else {
+                    InputDispatcher.targetDisplayId = VirtualScreen.displayId()
+                    Thread.sleep(800)
+                }
 
                 val path = shotPath()
                 val f = d.grabFrame()
@@ -191,6 +222,11 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
                     return@Thread
                 }
                 appendLog("  帧 ${f.width}x${f.height}")
+                runCatching {
+                    val mean = org.opencv.core.Core.mean(f.mat)
+                    val avg = (mean.`val`[0] + mean.`val`[1] + mean.`val`[2]) / 3.0
+                    appendLog("  帧均值 %.1f %s".format(avg, if (avg < 6.0) "（疑似黑屏，虚拟屏可能未成功合成）" else ""))
+                }
                 if (org.opencv.imgcodecs.Imgcodecs.imwrite(path, f.mat)) appendLog("  截图：$path")
 
                 if (!d.prepareOcr()) {
@@ -281,6 +317,8 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         sb.appendLine("模板：${TemplateLibrary.names().size} 个 / YOLO：${if (d.yoloReady()) "已加载" else "未加载"}")
         sb.appendLine("OCR：${if (d.ocrReady()) "已加载" else "未加载"}")
         sb.appendLine("屏幕：${InputDispatcher.screenWidth}x${InputDispatcher.screenHeight}")
+        sb.appendLine("虚拟屏：${if (VirtualScreen.isReady()) "运行中 display=${VirtualScreen.displayId()} ${VirtualScreen.width()}x${VirtualScreen.height()}" else "未启动"}")
+        sb.appendLine("注入目标：${if (InputDispatcher.targetDisplayId > 0) "display ${InputDispatcher.targetDisplayId}" else "主屏"}")
         binding.tvState.text = sb.toString()
     }
 
