@@ -322,7 +322,7 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
             vsOverlay?.updateTitle("虚拟屏 $id · ${w}x$h")
         }
 
-        val moved = VirtualScreen.launchGameToVirtual(d.gamePackages)
+        val moved = VirtualScreen.launchGameToVirtual(d.gamePackageList())
         appendLog(if (moved) "  游戏已移入虚拟屏，等加载" else "  游戏未能移入，虚拟屏里会是空屏")
 
         Thread.sleep(3000)
@@ -351,7 +351,7 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         InputDispatcher.screenHeight = h
         appendLog("  虚拟屏 display=$id ${w}x$h（后台模式，无画面）")
 
-        val moved = VirtualScreen.launchGameToVirtual(d.gamePackages)
+        val moved = VirtualScreen.launchGameToVirtual(d.gamePackageList())
         appendLog(if (moved) "  游戏已移入虚拟屏，等加载" else "  游戏未能移入，虚拟屏里会是空屏")
 
         Thread.sleep(3000)

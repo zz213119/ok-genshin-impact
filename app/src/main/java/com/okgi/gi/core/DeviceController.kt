@@ -184,6 +184,9 @@ class DeviceController(private val context: Context) {
     private val gamePackages: List<String>
         get() = listOf(GiConfig.get().gamePackage, "com.miHoYo.Yuanshen", "com.miHoYo.ys").distinct()
 
+    /** 当前配置的游戏包名列表（供 UI 层把游戏移入虚拟屏使用） */
+    fun gamePackageList(): List<String> = gamePackages
+
     /** 把游戏切到前台 */
     fun launchGame(): Boolean {
         for (pkg in gamePackages) {
