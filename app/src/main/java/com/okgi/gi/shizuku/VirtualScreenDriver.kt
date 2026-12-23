@@ -11,28 +11,32 @@ import android.view.Surface
 import com.okgi.gi.touch.VirtualScreenInfo
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * 运行在 Shizuku 用户服务进程（uid 0）内的虚拟屏 + 抓帧器。
  *
- * 为什么放在这个进程：
- *  - createVirtualDisplay 需要 CAPTURE_VIDEO_OUTPUT，应用进程没有，uid 0 有。
- *  - ImageReader 的帧在同一进程内可直接读，不必跨进程搬 13MB 像素。
- *  - 抓帧结果写到 /data/local/tmp，应用进程再 open 成 FD 读走。
+ * 渲染模型（与 VirtualClicker 一致）：
+ *  - 始终持有一个常驻 ImageReader 作为「抓帧缓冲」（sink），永不销毁。
+ *  - 默认渲染目标 = 常驻 sink，此时画面被丢弃，只有抓帧能拿到。
+ *  - 若调用方传入预览 Surface（预览窗里 SurfaceView 的 Surface），渲染目标直接
+ *    切到它，SurfaceFlinger 直接合成到那个 SurfaceView 上 —— 零拷贝、实时预览。
+ *  - 抓帧时临时把渲染目标切到 sink，读到一帧后立刻切回预览 Surface。
  *
  * 输出格式与 screencap 一致：4 字节宽 + 4 字节高 + 4 字节 format + RGBA 像素，
- * 这样应用侧 RawScreencap.decode 可直接复用，无需第二套解码。
+ * 应用侧 RawScreencap.decode 可直接复用。
  */
 class VirtualScreenDriver {
 
-    private var displayManager: DisplayManager? = null
     private var virtualDisplay: VirtualDisplay? = null
-    private var imageReader: ImageReader? = null
+    private var sink: ImageReader? = null
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
+    private val captureLock = Any()
 
     @Volatile
-    private var lastImage: Image? = null
+    private var previewSurface: Surface? = null
 
     @Volatile
     private var width: Int = 0
@@ -43,99 +47,193 @@ class VirtualScreenDriver {
     @Volatile
     private var displayId: Int = -1
 
-    fun isReady(): Boolean = virtualDisplay != null && imageReader != null
+    fun isReady(): Boolean = virtualDisplay != null && sink != null
 
     fun currentDisplayId(): Int = displayId
 
+    fun hasPreview(): Boolean = previewSurface?.isValid == true
+
+    fun currentWidth(): Int = width
+
+    fun currentHeight(): Int = height
+
     /**
-     * 创建虚拟屏。w/h 建议直接用参考系 1600x720，模板匹配就不用再缩放。
-     * @return 创建结果，含 displayId
+     * 建屏。
+     * @param target 预览 Surface；为 null 时渲染到内部 sink（纯后台）
      */
-    fun create(dm: DisplayManager, w: Int, h: Int, dpi: Int, name: String): VirtualScreenInfo {
+    fun create(
+        dm: DisplayManager,
+        w: Int,
+        h: Int,
+        dpi: Int,
+        name: String,
+        target: Surface? = null
+    ): VirtualScreenInfo {
         destroy()
         if (w <= 0 || h <= 0) {
             return VirtualScreenInfo(-1, 0, 0, 0, false, "尺寸非法 ${w}x$h")
         }
         return try {
-            displayManager = dm
-            thread = HandlerThread("okgi-vdisplay").also { it.start() }
-            handler = Handler(thread!!.looper)
+            val t = HandlerThread("okgi-vdisplay").also { it.start() }
+            thread = t
+            val hd = Handler(t.looper)
+            handler = hd
 
             val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
-            imageReader = reader
+            sink = reader
 
-            reader.setOnImageAvailableListener({ r ->
-                val img = try {
-                    r.acquireLatestImage()
-                } catch (t: Throwable) {
-                    null
-                }
-                if (img != null) {
-                    val old = lastImage
-                    lastImage = img
-                    runCatching { old?.close() }
-                }
-            }, handler)
-
-            // PUBLIC=1, OWN_CONTENT_ONLY=16, SUPPORTS_TOUCH=128（后者是隐藏常量，直接写字面值）
             val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-                128
+                128 // VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH，隐藏常量，写字面值
 
+            val validTarget = target?.takeIf { it.isValid }
             val vd = dm.createVirtualDisplay(
                 name,
                 w,
                 h,
                 dpi,
-                reader.surface,
+                validTarget ?: reader.surface,
                 flags
             )
             if (vd == null) {
-                destroy()
+                destroyInternal()
                 return VirtualScreenInfo(-1, w, h, dpi, false, "createVirtualDisplay 返回 null")
             }
             virtualDisplay = vd
+            previewSurface = validTarget
             width = w
             height = h
             displayId = vd.display.displayId
-            VirtualScreenInfo(displayId, w, h, dpi, true, "ok")
+            VirtualScreenInfo(
+                displayId, w, h, dpi, true,
+                if (validTarget != null) "ok-preview" else "ok-headless"
+            )
         } catch (t: Throwable) {
             val msg = "${t.javaClass.simpleName}: ${t.message}"
-            destroy()
+            destroyInternal()
             VirtualScreenInfo(-1, w, h, dpi, false, msg)
         }
     }
 
-    /** 是否有可读的新帧 */
-    fun hasFrame(): Boolean = lastImage != null
+    /**
+     * 切换渲染目标。surface 为 null 表示切回内部 sink。
+     */
+    fun setRenderTarget(surface: Surface?): Boolean {
+        val vd = virtualDisplay ?: return false
+        val reader = sink ?: return false
+        if (surface != null && !surface.isValid) return false
+        return runCatching {
+            synchronized(captureLock) {
+                vd.setSurface(surface ?: reader.surface)
+                previewSurface = surface
+            }
+            true
+        }.getOrDefault(false)
+    }
 
     /**
-     * 抓一帧写成 screencap 原始格式到 path。
+     * 抓一帧，写成 screencap 原始格式到 path。
+     * 有预览 Surface 时会临时切换渲染目标，读完自动切回。
      * @return 写入字节数，<=0 表示失败
      */
-    fun grabTo(path: String, timeoutMs: Long = 1200): Long {
-        val reader = imageReader ?: return -1
-        var img = lastImage
-        if (img == null) {
-            // 等一帧
-            val deadline = System.currentTimeMillis() + timeoutMs
-            while (System.currentTimeMillis() < deadline) {
-                img = try {
-                    reader.acquireLatestImage()
-                } catch (t: Throwable) {
-                    null
+    fun grabTo(path: String, timeoutMs: Long = 1500): Long {
+        val vd = virtualDisplay ?: return -1
+        val reader = sink ?: return -1
+        val hd = handler ?: return -1
+
+        synchronized(captureLock) {
+            val preview = previewSurface?.takeIf { it.isValid }
+            var switched = false
+            try {
+                drain(reader)
+                if (preview != null) {
+                    vd.setSurface(reader.surface)
+                    switched = true
                 }
-                if (img != null) break
-                Thread.sleep(20)
+
+                var image: Image? = null
+                var attempt = 0
+                while (image == null && attempt < 4) {
+                    attempt++
+                    val latch = CountDownLatch(1)
+                    runCatching {
+                        reader.setOnImageAvailableListener({ latch.countDown() }, hd)
+                    }
+                    runCatching { latch.await(timeoutMs, TimeUnit.MILLISECONDS) }
+
+                    var cand: Image? = null
+                    runCatching { cand = reader.acquireLatestImage() }
+                    val img = cand
+                    if (img == null) {
+                        runCatching { Thread.sleep(60) }
+                        continue
+                    }
+                    // 切换 Surface 后的首帧常见全黑，丢弃重试
+                    if (attempt < 4 && isBlank(img)) {
+                        runCatching { img.close() }
+                        continue
+                    }
+                    image = img
+                }
+
+                if (image == null) return -1
+                return try {
+                    writeImage(image, path)
+                } finally {
+                    runCatching { image.close() }
+                }
+            } catch (t: Throwable) {
+                return -1
+            } finally {
+                if (switched && preview != null && preview.isValid) {
+                    runCatching { vd.setSurface(preview) }
+                }
             }
         }
-        if (img == null) return -1
-        return try {
-            writeImage(img, path)
-        } finally {
-            // lastImage 由监听器持有并复用；acquireLatestImage 拿到的需自己关
-            if (lastImage !== img) runCatching { img.close() }
+    }
+
+    /** 清空 sink 里堆积的旧帧 */
+    private fun drain(r: ImageReader) {
+        var guard = 0
+        while (guard++ < 8) {
+            val old = try {
+                r.acquireLatestImage()
+            } catch (t: Throwable) {
+                null
+            } ?: break
+            runCatching { old.close() }
         }
+    }
+
+    /** 抽样判断是否全黑 */
+    private fun isBlank(img: Image): Boolean = try {
+        val plane = img.planes[0]
+        val buf = plane.buffer
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        val w = img.width
+        val h = img.height
+        if (w <= 0 || h <= 0) {
+            true
+        } else {
+            val step = maxOf(1, h / 16)
+            var sum = 0L
+            var count = 0
+            var y = step
+            while (y < h) {
+                val off = y * rowStride + (w / 2) * pixelStride
+                if (off >= 0 && off + 2 < buf.limit()) {
+                    sum += (buf.get(off).toInt() and 0xFF) +
+                        (buf.get(off + 1).toInt() and 0xFF) +
+                        (buf.get(off + 2).toInt() and 0xFF)
+                    count++
+                }
+                y += step
+            }
+            count == 0 || sum / (count * 3) < 3
+        }
+    } catch (t: Throwable) {
+        false
     }
 
     private fun writeImage(img: Image, path: String): Long {
@@ -145,21 +243,26 @@ class VirtualScreenDriver {
         val pixelStride = plane.pixelStride
         val imgW = img.width
         val imgH = img.height
-        // 行跨距可能大于 width*4（对齐填充），必须按行拷贝
         val packedRow = imgW * pixelStride
+
         val out = File(path)
         out.parentFile?.mkdirs()
+        val row = ByteArray(packedRow)
+
         FileOutputStream(out).use { fos ->
             val header = java.nio.ByteBuffer.allocate(12).order(java.nio.ByteOrder.LITTLE_ENDIAN)
             header.putInt(imgW)
             header.putInt(imgH)
-            header.putInt(1) // PixelFormat.TRANSLUCENT/RGBA_8888
+            header.putInt(1)
             fos.write(header.array())
 
-            val row = ByteArray(packedRow)
             for (y in 0 until imgH) {
-                buffer.position(y * rowStride)
-                buffer.get(row, 0, minOf(packedRow, buffer.remaining()))
+                val base = y * rowStride
+                if (base >= buffer.limit()) break
+                buffer.position(base)
+                val n = minOf(packedRow, buffer.remaining())
+                buffer.get(row, 0, n)
+                if (n < packedRow) java.util.Arrays.fill(row, n, packedRow, 0.toByte())
                 fos.write(row)
             }
             fos.flush()
@@ -168,10 +271,15 @@ class VirtualScreenDriver {
     }
 
     fun destroy() {
-        runCatching { lastImage?.close() }
-        lastImage = null
-        runCatching { imageReader?.close() }
-        imageReader = null
+        synchronized(captureLock) {
+            destroyInternal()
+        }
+    }
+
+    private fun destroyInternal() {
+        previewSurface = null
+        runCatching { sink?.close() }
+        sink = null
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
         runCatching { thread?.quitSafely() }
@@ -181,6 +289,4 @@ class VirtualScreenDriver {
         width = 0
         height = 0
     }
-
-    fun surfaceOrNull(): Surface? = imageReader?.surface
 }

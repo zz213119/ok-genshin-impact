@@ -233,88 +233,167 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
     }
 
     /**
-     * 虚拟屏 + 预览窗 的开关。
-     * 开着就全部关掉（悬浮窗 + 虚拟屏），关着就建立并显示。
+     * 虚拟屏开关。
+     *
+     * 启动顺序（关键）：
+     *  1. 先建预览悬浮窗。SurfaceView 必须在窗口挂上之后才会回调 surfaceCreated，
+     *     所以不能「先建虚拟屏再去拿 Surface」。
+     *  2. surfaceCreated 回调里拿到 Surface，用它作为渲染目标建虚拟屏
+     *     （createWithSurface）。这样画面一出现就在预览窗里，不存在"建了屏却没画面"。
+     *  3. 若用户没给悬浮窗权限，退化为 headless 模式：不建预览窗，直接建屏到内部缓冲，
+     *     只抓帧、看不见。日志会写清楚当前是哪种模式。
      */
     private fun toggleVirtualScreen() {
-        val overlay = vsOverlay ?: VirtualScreenOverlay(this).also { vsOverlay = it }
-
-        // 已在运行 -> 关闭
-        if (overlay.isShowing() || VirtualScreen.isReady()) {
-            appendLog("=== 关闭虚拟屏 ===")
-            overlay.hide()
-            InputDispatcher.targetDisplayId = 0
-            VirtualScreen.destroy()
-            binding.btnVscreen.text = "启动虚拟屏"
-            binding.btnVscreen.backgroundTintList =
-                android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#2E7D32"))
-            appendLog("  已关闭，注入目标切回主屏")
-            refreshState()
-            return
-        }
-
-        // 预览窗要 TYPE_APPLICATION_OVERLAY，先确认权限，缺了直接引导
-        if (!overlay.canDrawOverlay()) {
-            appendLog("=== 缺少悬浮窗权限 ===")
-            appendLog("  预览窗需要「显示在其他应用上层」，已跳到授权页")
-            appendLog("  打开开关后回到本页，再点一次「启动虚拟屏」")
-            toast("请允许「显示在其他应用上层」后再启动")
-            overlay.requestOverlayPermission()
-            return
-        }
-
         val d = device ?: DeviceController(this).also { device = it }
+        val overlay = vsOverlay ?: VirtualScreenOverlay(this).also {
+            it.onCloseRequested = { closeVirtualScreen() }
+            vsOverlay = it
+        }
+
+        if (VirtualScreen.isReady() || overlay.isShowing()) {
+            closeVirtualScreen()
+            return
+        }
+
         appendLog("=== 启动虚拟屏 ===")
-        binding.btnVscreen.text = "关闭虚拟屏"
-        binding.btnVscreen.backgroundTintList =
-            android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#C62828"))
+        setVscreenUiRunning(true)
 
-        Thread({
-            if (ShizukuBridge.connect() == ShizukuBridge.Mode.NONE) {
-                appendLog("  失败：没有 Shizuku / root")
-                runOnUiThread { binding.btnVscreen.text = "启动虚拟屏" }
-                return@Thread
-            }
-            d.usePrivilegedShell()
-            val ok = d.setupVirtualScreen()
-            if (!ok) {
-                appendLog("  虚拟屏启动失败，见上方日志")
-                runOnUiThread {
-                    binding.btnVscreen.text = "启动虚拟屏"
-                    binding.btnVscreen.backgroundTintList =
-                        android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#2E7D32"))
-                }
-                return@Thread
-            }
+        val dpi = VirtualScreen.DEFAULT_DPI
+        val w = VirtualScreen.DEFAULT_WIDTH
+        val h = VirtualScreen.DEFAULT_HEIGHT
 
-            val id = VirtualScreen.displayId()
-            InputDispatcher.targetDisplayId = id
-            InputDispatcher.screenWidth = VirtualScreen.width()
-            InputDispatcher.screenHeight = VirtualScreen.height()
-            appendLog("  虚拟屏 display=$id ${VirtualScreen.width()}x${VirtualScreen.height()}")
-            appendLog("  游戏已移入，等 12 秒加载")
+        // 无悬浮窗权限 -> 纯后台 headless
+        if (!overlay.canDrawOverlay()) {
+            appendLog("  未授予「显示在其他应用上层」，改用纯后台模式（可抓帧，但看不见画面）")
+            appendLog("  需要看画面请授权后再点一次")
+            Thread({ startHeadless(d, w, h, dpi) }, "okgi-vscreen").start()
+            return
+        }
 
-            // 预览窗必须在主线程建，且要等 display 真正可用
+        val shown = overlay.show(
+            title = "虚拟屏启动中…",
+            widthPx = w,
+            heightPx = h,
+            reuseDisplayId = -1
+        ) { surface ->
+            // surfaceCreated 回调：拿到 Surface 才开始建屏
+            Thread({ startWithSurface(d, surface, w, h, dpi) }, "okgi-vscreen").start()
+        }
+
+        if (!shown) {
+            appendLog("  预览窗创建失败：${overlay.lastError ?: "未知原因"}")
+            appendLog("  改用纯后台模式")
+            Thread({ startHeadless(d, w, h, dpi) }, "okgi-vscreen").start()
+        }
+    }
+
+    /** 有预览 Surface：虚拟屏直接渲染到这个 Surface */
+    private fun startWithSurface(
+        d: DeviceController,
+        surface: android.view.Surface,
+        w: Int,
+        h: Int,
+        dpi: Int
+    ) {
+        if (ShizukuBridge.connect() == ShizukuBridge.Mode.NONE) {
+            appendLog("  失败：没有 Shizuku / root")
+            runOnUiThread { setVscreenUiRunning(false) }
+            return
+        }
+        d.usePrivilegedShell()
+
+        val info = VirtualScreen.createWithSurface(surface, w, h, dpi)
+        if (!info.ok) {
+            appendLog("  虚拟屏创建失败: ${info.message}")
             runOnUiThread {
-                val disp = VirtualScreen.resolveDisplay(this)
-                if (disp == null) {
-                    appendLog("  预览窗：拿不到 Display 对象")
-                } else {
-                    val shown = overlay.show(disp, "虚拟屏 $id · ${VirtualScreen.width()}x${VirtualScreen.height()}")
-                    if (shown) {
-                        appendLog("  预览窗已弹出（右上角，可拖动，右上 X 关闭）")
-                    } else {
-                        appendLog("  预览窗失败：${overlay.lastError ?: "未知原因"}")
-                        if (!overlay.canDrawOverlay()) {
-                            overlay.requestOverlayPermission()
-                        }
-                    }
-                }
+                setVscreenUiRunning(false)
+                vsOverlay?.hide()
             }
+            return
+        }
 
-            Thread.sleep(12000)
-            runOnUiThread { refreshState() }
-        }, "okgi-vscreen").start()
+        val id = info.displayId
+        InputDispatcher.targetDisplayId = id
+        InputDispatcher.screenWidth = w
+        InputDispatcher.screenHeight = h
+        appendLog("  虚拟屏 display=$id ${w}x$h（预览模式）")
+
+        runOnUiThread {
+            vsOverlay?.updateTitle("虚拟屏 $id · ${w}x$h")
+        }
+
+        val moved = VirtualScreen.launchGameToVirtual(d.gamePackages)
+        appendLog(if (moved) "  游戏已移入虚拟屏，等加载" else "  游戏未能移入，虚拟屏里会是空屏")
+
+        Thread.sleep(3000)
+        runOnUiThread { refreshState() }
+    }
+
+    /** 无预览：渲染到内部缓冲，只能抓帧 */
+    private fun startHeadless(d: DeviceController, w: Int, h: Int, dpi: Int) {
+        if (ShizukuBridge.connect() == ShizukuBridge.Mode.NONE) {
+            appendLog("  失败：没有 Shizuku / root")
+            runOnUiThread { setVscreenUiRunning(false) }
+            return
+        }
+        d.usePrivilegedShell()
+
+        val info = VirtualScreen.create(w, h, dpi)
+        if (!info.ok) {
+            appendLog("  虚拟屏创建失败: ${info.message}")
+            runOnUiThread { setVscreenUiRunning(false) }
+            return
+        }
+
+        val id = info.displayId
+        InputDispatcher.targetDisplayId = id
+        InputDispatcher.screenWidth = w
+        InputDispatcher.screenHeight = h
+        appendLog("  虚拟屏 display=$id ${w}x$h（后台模式，无画面）")
+
+        val moved = VirtualScreen.launchGameToVirtual(d.gamePackages)
+        appendLog(if (moved) "  游戏已移入虚拟屏，等加载" else "  游戏未能移入，虚拟屏里会是空屏")
+
+        Thread.sleep(3000)
+        runOnUiThread { refreshState() }
+    }
+
+    /** 关闭虚拟屏：先收预览窗，再销毁虚拟屏，注入目标切回主屏 */
+    private fun closeVirtualScreen() {
+        appendLog("=== 关闭虚拟屏 ===")
+        runCatching { vsOverlay?.hide() }
+        InputDispatcher.targetDisplayId = 0
+        Thread({
+            VirtualScreen.destroy()
+            val (sw, sh) = mainScreenSize()
+            InputDispatcher.screenWidth = sw
+            InputDispatcher.screenHeight = sh
+            runOnUiThread {
+                setVscreenUiRunning(false)
+                refreshState()
+            }
+            appendLog("  已关闭，注入目标切回主屏 ${sw}x$sh")
+        }, "okgi-vscreen-close").start()
+    }
+
+    /** 主屏当前尺寸（按 rotation 交换宽高） */
+    private fun mainScreenSize(): Pair<Int, Int> {
+        val dm = resources.displayMetrics
+        val wm = getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
+        val rot = runCatching { wm.defaultDisplay.rotation }.getOrDefault(0)
+        val w = dm.widthPixels
+        val h = dm.heightPixels
+        val rotated = rot == android.view.Surface.ROTATION_90 || rot == android.view.Surface.ROTATION_270
+        return if (rotated) Pair(maxOf(w, h), minOf(w, h)) else Pair(minOf(w, h), maxOf(w, h))
+    }
+
+    private fun setVscreenUiRunning(running: Boolean) {
+        runOnUiThread {
+            binding.btnVscreen.text = if (running) "关闭虚拟屏" else "启动虚拟屏"
+            binding.btnVscreen.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                android.graphics.Color.parseColor(if (running) "#C62828" else "#2E7D32")
+            )
+        }
     }
 
     /** 在后台线程连接后端（主线程等待会死锁），成功后回到主线程执行 */
@@ -382,9 +461,10 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         sb.appendLine("模板：${TemplateLibrary.names().size} 个 / YOLO：${if (d.yoloReady()) "已加载" else "未加载"}")
         sb.appendLine("OCR：${if (d.ocrReady()) "已加载" else "未加载"}")
         sb.appendLine("屏幕：${InputDispatcher.screenWidth}x${InputDispatcher.screenHeight}")
-        sb.appendLine("虚拟屏：${if (VirtualScreen.isReady()) "运行中 display=${VirtualScreen.displayId()} ${VirtualScreen.width()}x${VirtualScreen.height()}" else "未启动"}")
+        sb.appendLine("虚拟屏：${if (VirtualScreen.isReady()) "运行中 display=${VirtualScreen.displayId()} ${VirtualScreen.width()}x${VirtualScreen.height()} ${if (VirtualScreen.hasPreview()) "预览中" else "后台"}" else "未启动"}")
         sb.appendLine("注入目标：${if (InputDispatcher.targetDisplayId > 0) "display ${InputDispatcher.targetDisplayId}" else "主屏"}")
         sb.appendLine("预览窗：${if (vsOverlay?.isShowing() == true) "显示中" else "未显示"}")
+        sb.appendLine("渲染目标：${if (VirtualScreen.hasPreview()) "预览 Surface（实时可见）" else "内部缓冲（仅抓帧）"}")
         val overlayOk = vsOverlay?.canDrawOverlay()
             ?: android.provider.Settings.canDrawOverlays(this)
         sb.appendLine("悬浮窗权限：${if (overlayOk) "已授予" else "未授予（预览窗需要）"}")

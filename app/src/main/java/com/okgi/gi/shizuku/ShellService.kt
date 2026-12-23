@@ -206,23 +206,52 @@ class ShellService : ITouchService.Stub {
         }
     }
 
-    // ==================== 虚拟屏 ====================
+// ==================== 虚拟屏 ====================
+
+    private fun dmOrNull(): DisplayManager? {
+        val ctx = appContext ?: return null
+        return ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+    }
 
     override fun createVirtualScreen(width: Int, height: Int, dpi: Int, name: String): VirtualScreenInfo {
-        val ctx = appContext
-        if (ctx == null) {
-            log("createVirtualScreen: appContext 为空")
-            return VirtualScreenInfo(-1, width, height, dpi, false, "appContext 为空")
-        }
-        val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val dm = dmOrNull()
         if (dm == null) {
-            log("createVirtualScreen: 拿不到 DisplayManager")
+            log("createVirtualScreen: 无 DisplayManager")
             return VirtualScreenInfo(-1, width, height, dpi, false, "无 DisplayManager")
         }
-        val info = vscreen.create(dm, width, height, dpi, name)
+        val info = vscreen.create(dm, width, height, dpi, name, null)
         log("createVirtualScreen -> ok=${info.ok} id=${info.displayId} ${info.width}x${info.height} msg=${info.message}")
         return info
     }
+
+    override fun createVirtualScreenWithSurface(
+        width: Int,
+        height: Int,
+        dpi: Int,
+        name: String,
+        surface: Surface?
+    ): VirtualScreenInfo {
+        val dm = dmOrNull()
+        if (dm == null) {
+            log("createVirtualScreenWithSurface: 无 DisplayManager")
+            return VirtualScreenInfo(-1, width, height, dpi, false, "无 DisplayManager")
+        }
+        if (surface == null || !surface.isValid) {
+            log("createVirtualScreenWithSurface: Surface 无效")
+            return VirtualScreenInfo(-1, width, height, dpi, false, "Surface 无效")
+        }
+        val info = vscreen.create(dm, width, height, dpi, name, surface)
+        log("createVirtualScreenWithSurface -> ok=${info.ok} id=${info.displayId} ${info.width}x${info.height} msg=${info.message}")
+        return info
+    }
+
+    override fun setVirtualScreenSurface(surface: Surface?): Boolean {
+        val ok = vscreen.setRenderTarget(surface)
+        log("setVirtualScreenSurface -> $ok surface=${if (surface == null) "null(sink)" else "preview"}")
+        return ok
+    }
+
+    override fun virtualScreenHasPreview(): Boolean = vscreen.hasPreview()
 
     override fun destroyVirtualScreen() {
         runCatching { vscreen.destroy() }

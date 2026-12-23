@@ -30,7 +30,7 @@ object ShizukuBridge {
         private set
 
     private val bounded = AtomicBoolean(false)
-    private val version = AtomicInteger(3)
+    private val version = AtomicInteger(4)
     private var latch: CountDownLatch = CountDownLatch(1)
 
     private val userServiceArgs: Shizuku.UserServiceArgs by lazy {

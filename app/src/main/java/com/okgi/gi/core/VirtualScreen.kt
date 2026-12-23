@@ -1,6 +1,7 @@
 package com.okgi.gi.core
 
 import android.os.ParcelFileDescriptor
+import android.view.Surface
 import com.okgi.gi.shizuku.ShizukuBridge
 import com.okgi.gi.touch.CaptureRequest
 import com.okgi.gi.touch.VirtualScreenInfo
@@ -11,6 +12,11 @@ import com.okgi.gi.touch.VirtualScreenInfo
  * 真实对象活在 Shizuku 用户服务进程（uid 0），这里只发 AIDL 调用。
  * 关键收益：原神跑在独立 display，主屏空出来，前台切换不受影响；
  * 且虚拟屏尺寸可指定为模板参考系（1600x720），模板匹配不用缩放。
+ *
+ * 渲染目标有两态：
+ *  - headless：渲染到 Shizuku 进程内部 ImageReader，画面只有抓帧能拿到（纯后台）。
+ *  - preview：渲染到预览悬浮窗里 SurfaceView 的 Surface，实时可见（带预览窗）。
+ * 两态可随时切换，抓帧时会临时切到内部 sink，读完自动切回。
  */
 object VirtualScreen {
 
@@ -28,6 +34,9 @@ object VirtualScreen {
     @Volatile
     private var cachedHeight: Int = 0
 
+    @Volatile
+    private var previewAttached: Boolean = false
+
     fun isReady(): Boolean = runCatching {
         ShizukuBridge.touchService()?.virtualScreenReady() == true
     }.getOrDefault(false)
@@ -44,8 +53,12 @@ object VirtualScreen {
     fun width(): Int = if (cachedWidth > 0) cachedWidth else DEFAULT_WIDTH
     fun height(): Int = if (cachedHeight > 0) cachedHeight else DEFAULT_HEIGHT
 
+    /** 是否已把渲染目标挂到预览 Surface 上 */
+    fun hasPreview(): Boolean = previewAttached
+
     /**
-     * 建屏。失败会保留 message 供界面显示。
+     * 建屏（无预览），渲染到 Shizuku 进程内部抓帧缓冲。
+     * 失败会保留 message 供界面显示。
      */
     fun create(
         width: Int = DEFAULT_WIDTH,
@@ -60,16 +73,71 @@ object VirtualScreen {
         }.getOrElse { t ->
             VirtualScreenInfo(-1, width, height, dpi, false, "${t.javaClass.simpleName}: ${t.message}")
         }
+        applyInfo(info)
+        return info
+    }
+
+    /**
+     * 建屏并把渲染目标直接设为预览 Surface。
+     * Surface 来自预览悬浮窗里 SurfaceView 的 SurfaceHolder.getSurface()。
+     */
+    fun createWithSurface(
+        surface: Surface,
+        width: Int = DEFAULT_WIDTH,
+        height: Int = DEFAULT_HEIGHT,
+        dpi: Int = DEFAULT_DPI,
+        name: String = "okgi-1"
+    ): VirtualScreenInfo {
+        val svc = ShizukuBridge.touchService()
+            ?: return VirtualScreenInfo(-1, width, height, dpi, false, "后端未连接")
+        if (!surface.isValid) {
+            return VirtualScreenInfo(-1, width, height, dpi, false, "Surface 已失效")
+        }
+        val info = runCatching {
+            svc.createVirtualScreenWithSurface(width, height, dpi, name, surface)
+        }.getOrElse { t ->
+            VirtualScreenInfo(-1, width, height, dpi, false, "${t.javaClass.simpleName}: ${t.message}")
+        }
+        applyInfo(info)
+        if (info.ok) previewAttached = true
+        return info
+    }
+
+    private fun applyInfo(info: VirtualScreenInfo) {
         if (info.ok) {
             cachedId = info.displayId
             cachedWidth = info.width
             cachedHeight = info.height
-            LogBus.i("VScreen", "虚拟屏就绪 id=${info.displayId} ${info.width}x${info.height}")
+            LogBus.i(
+                "VScreen",
+                "虚拟屏就绪 id=${info.displayId} ${info.width}x${info.height} mode=${info.message}"
+            )
         } else {
             cachedId = -1
+            previewAttached = false
             LogBus.w("VScreen", "创建失败: ${info.message}")
         }
-        return info
+    }
+
+    /** 运行中切换渲染目标到预览 Surface */
+    fun setSurface(surface: Surface): Boolean {
+        val svc = ShizukuBridge.touchService() ?: return false
+        val ok = runCatching { svc.setVirtualScreenSurface(surface) }.getOrDefault(false)
+        if (ok) {
+            previewAttached = true
+            LogBus.i("VScreen", "渲染目标已切到预览 Surface")
+        } else {
+            LogBus.w("VScreen", "切换预览 Surface 失败")
+        }
+        return ok
+    }
+
+    /** 预览 Surface 即将失效时调用，切回内部抓帧缓冲，避免 display 被系统回收 */
+    fun detachSurface() {
+        val svc = ShizukuBridge.touchService() ?: return
+        runCatching { svc.setVirtualScreenSurface(null) }
+        previewAttached = false
+        LogBus.i("VScreen", "渲染目标已切回内部缓存")
     }
 
     fun destroy() {
@@ -77,6 +145,7 @@ object VirtualScreen {
         cachedId = -1
         cachedWidth = 0
         cachedHeight = 0
+        previewAttached = false
         LogBus.i("VScreen", "虚拟屏已销毁")
     }
 
@@ -116,14 +185,5 @@ object VirtualScreen {
             LogBus.w("VScreen", "启动 $pkg 到 display $id 失败: ${out.take(160)}")
         }
         return false
-    }
-
-    /** 取虚拟屏对应的 Display 对象，供 Presentation 预览使用 */
-    fun resolveDisplay(context: android.content.Context): android.view.Display? {
-        val id = displayId()
-        if (id <= 0) return null
-        val dm = context.getSystemService(android.content.Context.DISPLAY_SERVICE)
-            as? android.hardware.display.DisplayManager ?: return null
-        return runCatching { dm.getDisplay(id) }.getOrNull()
     }
 }

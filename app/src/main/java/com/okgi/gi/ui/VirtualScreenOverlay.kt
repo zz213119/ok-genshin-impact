@@ -1,14 +1,15 @@
 package com.okgi.gi.ui
 
 import android.annotation.SuppressLint
-import android.app.Presentation
 import android.content.Context
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
-import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -16,117 +17,143 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.okgi.gi.core.VirtualScreen
 
 /**
  * 虚拟屏的实时预览悬浮窗。
  *
- * 用 Presentation 而不是「定时抓帧贴 Bitmap」：
- *  - Presentation 是系统级的 display 投影，直接由 SurfaceFlinger 合成，真正实时；
- *  - 不会因为反复抓帧把 CPU 拉满，也不会有抓帧延迟。
+ * 渲染模型（与 VirtualClicker 一致）：
+ *  - 窗口里放一个 SurfaceView，把它自己的 Surface 交给 Shizuku 进程，
+ *    虚拟屏的渲染目标直接就是这个 Surface。SurfaceFlinger 直接合成，
+ *    零拷贝、无额外 CPU 开销、无抓帧延迟。
+ *  - 不再使用 Presentation：Presentation 是把已有 display 再投影一次，
+ *    现在画面本来就在这个 Surface 上，不需要第二层。
  *
- * 窗口本身：可拖动、可关闭、不抢焦点（FLAG_NOT_FOCUSABLE），
- * 所以主屏照常操作，游戏在虚拟屏里跑，你在这里看。
+ * 窗口特性：可拖动标题栏、右上角 X 关闭、FLAG_NOT_FOCUSABLE 不抢主屏焦点。
  */
 class VirtualScreenOverlay(private val context: Context) {
 
     private var windowManager: WindowManager? = null
-    private var root: android.view.View? = null
-    private var presentation: Presentation? = null
+    private var root: View? = null
+    private var surfaceView: SurfaceView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
-    private var displayId: Int = -1
+    private var titleView: TextView? = null
 
     @Volatile
     private var attached = false
 
-    /** 最近一次失败原因，供界面显示 */
+    @Volatile
+    private var surfaceReady = false
+
     @Volatile
     var lastError: String? = null
         private set
 
     private val main = Handler(Looper.getMainLooper())
 
+    /** Surface 就绪后的回调，在虚拟屏创建时使用 */
+    @Volatile
+    private var onSurfaceAvailable: ((Surface) -> Unit)? = null
+
     fun isShowing(): Boolean = attached
 
-    fun currentDisplayId(): Int = displayId
+    fun isSurfaceReady(): Boolean = surfaceReady
 
     /**
-     * 显示预览窗。
-     * @param display 虚拟屏对应的 Display（由 DisplayManager.getDisplay(displayId) 取）
-     * @param title 标题文字，例如 "虚拟屏 2 · 1600x720"
+     * 显示预览窗，Surface 就绪后回调。
+     * 必须在主线程调用。
      */
-    fun show(display: Display, title: String): Boolean {
-        if (attached) hide()
-        // TYPE_APPLICATION_OVERLAY 必须有「显示在其他应用上层」，否则 BadTokenException(2038)
-        if (!canDrawOverlay()) {
-            lastError = "缺少「显示在其他应用上层」权限"
-            android.util.Log.w("OKGI/Overlay", "没有悬浮窗权限，跳过预览窗")
+    fun show(
+        title: String,
+        widthPx: Int,
+        heightPx: Int,
+        reuseDisplayId: Int,
+        onSurface: (Surface) -> Unit
+    ): Boolean {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            lastError = "show() 必须在主线程调用"
             return false
         }
-        val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return false
-        windowManager = wm
-        displayId = display.displayId
+        hide()
+        lastError = null
+        onSurfaceAvailable = onSurface
 
-        var ok = false
-        main.post {
-            ok = runCatching { doShow(display, title) }.getOrElse { t ->
+        if (!canDrawOverlay()) {
+            lastError = "缺少「显示在其他应用上层」权限"
+            return false
+        }
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        if (wm == null) {
+            lastError = "拿不到 WindowManager"
+            return false
+        }
+        windowManager = wm
+
+        return runCatching { doShow(wm, title, widthPx, heightPx, reuseDisplayId) }
+            .getOrElse { t ->
+                lastError = "${t.javaClass.simpleName}: ${t.message}"
                 android.util.Log.w("OKGI/Overlay", "预览窗创建失败: ${t.javaClass.simpleName} ${t.message}")
                 false
             }
-        }
-        // 等主线程完成，最多 2 秒
-        val deadline = System.currentTimeMillis() + 2000
-        while (!attached && System.currentTimeMillis() < deadline) {
-            Thread.sleep(30)
-        }
-        return attached
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun doShow(display: Display, title: String): Boolean {
-        val wm = windowManager ?: return false
-
+    private fun doShow(
+        wm: WindowManager,
+        title: String,
+        widthPx: Int,
+        heightPx: Int,
+        reuseDisplayId: Int
+    ): Boolean {
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#14191F"))
         }
 
-        // 标题栏：左侧标题，右侧关闭
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(Color.parseColor("#1F262E"))
-            setPadding(16, 8, 8, 8)
+            setPadding(dp(10), dp(6), dp(6), dp(6))
         }
         val tvTitle = TextView(context).apply {
             text = title
             setTextColor(Color.parseColor("#9FD3A0"))
-            textSize = 11f
+            textSize = 10f
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
+        titleView = tvTitle
         val btnClose = ImageButton(context).apply {
             setImageDrawable(makeCloseIcon())
             background = null
-            setPadding(12, 12, 12, 12)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             contentDescription = "关闭虚拟屏"
-            setOnClickListener { hide() }
+            setOnClickListener { requestClose() }
         }
         bar.addView(tvTitle)
-        bar.addView(btnClose, LinearLayout.LayoutParams(dp(30), dp(30)))
+        bar.addView(btnClose, LinearLayout.LayoutParams(dp(26), dp(26)))
 
-        // 预览容器：Presentation 会把自己的窗口挂进来
         val previewHolder = FrameLayout(context).apply {
             setBackgroundColor(Color.BLACK)
         }
+        val sv = SurfaceView(context).apply {
+            holder.setFixedSize(widthPx, heightPx)
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        previewHolder.addView(sv)
+        surfaceView = sv
 
-        container.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)))
+        container.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(30)))
         container.addView(previewHolder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // 窗口参数：靠右上角，宽度为屏幕 45%，16:9
         val screenW = context.resources.displayMetrics.widthPixels
         val screenH = context.resources.displayMetrics.heightPixels
         val shortSide = minOf(screenW, screenH)
         val winW = (shortSide * 0.52f).toInt()
-        val winH = (winW * 9f / 16f).toInt() + dp(34)
+        val winH = (winW * heightPx / maxOf(1, widthPx)) + dp(30)
 
         val lp = WindowManager.LayoutParams(
             winW,
@@ -138,11 +165,10 @@ class VirtualScreenOverlay(private val context: Context) {
         ).apply {
             gravity = Gravity.TOP or Gravity.END
             x = dp(10)
-            y = dp(80)
+            y = dp(70)
         }
         layoutParams = lp
 
-        // 拖动标题栏移动窗口
         var downX = 0f
         var downY = 0f
         var startX = 0
@@ -167,42 +193,83 @@ class VirtualScreenOverlay(private val context: Context) {
             }
         }
 
-        runCatching { wm.addView(container, lp) }.getOrElse { t ->
-            android.util.Log.w("OKGI/Overlay", "addView 失败: ${t.javaClass.simpleName} ${t.message}")
-            return false
-        }
-
+        wm.addView(container, lp)
         root = container
         attached = true
 
-        // Presentation 把 display 内容渲染到 previewHolder
-        val pres = Presentation(context, display)
-        pres.setContentView(previewHolder)
-        runCatching { pres.show() }.onFailure { t ->
-            android.util.Log.w("OKGI/Overlay", "Presentation.show 失败: ${t.javaClass.simpleName} ${t.message}")
-        }
-        presentation = pres
+        sv.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                surfaceReady = true
+                android.util.Log.i("OKGI/Overlay", "预览 Surface 已创建 ${holder.surfaceFrame.width()}x${holder.surfaceFrame.height()}")
+                val cb = onSurfaceAvailable
+                val s = holder.surface
+                if (cb != null && s.isValid) {
+                    main.post {
+                        runCatching { cb(s) }.onFailure { t ->
+                            android.util.Log.w("OKGI/Overlay", "挂载 Surface 失败: ${t.message}")
+                        }
+                    }
+                }
+                // 已有虚拟屏（重建窗口场景）时只切渲染目标，不重建屏
+                if (reuseDisplayId > 0 && VirtualScreen.isReady()) {
+                    main.post { VirtualScreen.setSurface(s) }
+                }
+            }
 
-        android.util.Log.i("OKGI/Overlay", "预览窗已显示 display=$displayId ${winW}x$winH")
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
+                android.util.Log.i("OKGI/Overlay", "预览 Surface 尺寸变化 ${w}x$h")
+            }
+
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                surfaceReady = false
+                // SurfaceView 销毁时必须把虚拟屏渲染目标切回内部 sink，
+                // 否则 VirtualDisplay 没有输出 Surface，屏内 Activity 会被系统杀掉。
+                main.post { VirtualScreen.detachSurface() }
+            }
+        })
+
+        android.util.Log.i("OKGI/Overlay", "预览窗已显示 ${winW}x$winH")
         return true
+    }
+
+    /** 更新标题（例如显示当前 displayId 和分辨率） */
+    fun updateTitle(text: String) {
+        main.post { titleView?.text = text }
+    }
+
+    /** 关闭请求：先通知外部清理虚拟屏，再关窗 */
+    var onCloseRequested: (() -> Unit)? = null
+
+    private fun requestClose() {
+        runCatching { onCloseRequested?.invoke() }
+        hide()
     }
 
     fun hide() {
         attached = false
-        main.post {
-            runCatching { presentation?.dismiss() }
-            presentation = null
-            root?.let { v ->
-                runCatching { windowManager?.removeView(v) }
-            }
-            root = null
-            layoutParams = null
-            android.util.Log.i("OKGI/Overlay", "预览窗已关闭")
+        surfaceReady = false
+        onSurfaceAvailable = null
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            doHide()
+        } else {
+            main.post { doHide() }
         }
     }
 
+    private fun doHide() {
+        val wm = windowManager
+        val v = root
+        if (wm != null && v != null) {
+            runCatching { wm.removeView(v) }
+        }
+        root = null
+        surfaceView = null
+        layoutParams = null
+        titleView = null
+        android.util.Log.i("OKGI/Overlay", "预览窗已关闭")
+    }
+
     private fun makeCloseIcon(): android.graphics.drawable.Drawable {
-        // 画一个 X，避免依赖矢量资源
         val size = dp(20)
         val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
         val c = android.graphics.Canvas(bmp)
@@ -218,13 +285,10 @@ class VirtualScreenOverlay(private val context: Context) {
         return android.graphics.drawable.BitmapDrawable(context.resources, bmp)
     }
 
-    private fun dp(v: Int): Int =
-        (v * context.resources.displayMetrics.density).toInt()
+    private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 
-    /** 是否已有悬浮窗权限 */
     fun canDrawOverlay(): Boolean = android.provider.Settings.canDrawOverlays(context)
 
-    /** 跳到系统的「显示在其他应用上层」授权页 */
     fun requestOverlayPermission() {
         runCatching {
             val intent = android.content.Intent(
