@@ -128,6 +128,29 @@ class GiConfig private constructor(private val sp: SharedPreferences) {
             putS(KEY_GAME_PKG, v)
         }
 
+    /**
+     * 虚拟屏分辨率预设。默认 720p。
+     * 取值 480 / 720 / 1080，对应高 480/720/1080，宽按 20:9 计算并向下对齐到偶数。
+     * 手机端 1080p 虚拟屏意义有限（原神本身转译开销大），但给到用户选择权。
+     */
+    var vscreenHeight: Int
+        get() = i(KEY_VSCREEN_H, 720)
+        set(v) {
+            putI(KEY_VSCREEN_H, v)
+        }
+
+    /** 按预设算出虚拟屏宽高（保持 20:9，宽高均对齐到偶数，避免行跨距异常） */
+    fun vscreenSize(): Pair<Int, Int> {
+        val h = when (vscreenHeight) {
+            480 -> 480
+            1080 -> 1080
+            else -> 720
+        }
+        var w = (h * 20 / 9)
+        w = w - (w % 2)
+        return Pair(w, h)
+    }
+
     var normalAttackX: Float
         get() = f(KEY_ATTACK_X, 0.865f)
         set(v) {
@@ -164,6 +187,7 @@ class GiConfig private constructor(private val sp: SharedPreferences) {
         o.put("dungeonRuns", dungeonRuns)
         o.put("doubleResin", doubleResin)
         o.put("useYolo", useYolo)
+        o.put("vscreenHeight", vscreenHeight)
         return o.toString(2)
     }
 
@@ -195,6 +219,7 @@ class GiConfig private constructor(private val sp: SharedPreferences) {
         private const val KEY_AUTO_COMBAT = "auto_combat"
         private const val KEY_YOLO = "use_yolo"
         private const val KEY_GAME_PKG = "game_package"
+        private const val KEY_VSCREEN_H = "vscreen_height"
         private const val KEY_ATTACK_X = "attack_x"
         private const val KEY_ATTACK_Y = "attack_y"
         private const val KEY_DASH_X = "dash_x"

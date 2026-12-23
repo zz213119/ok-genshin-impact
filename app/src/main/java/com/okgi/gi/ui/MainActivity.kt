@@ -35,6 +35,13 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
     private var device: DeviceController? = null
     /** 内嵌预览是否已展开（SurfaceView 可见） */
     private var previewExpanded = true
+
+    /** SurfaceHolder 回调只注册一次，避免重复建屏 */
+    private var surfaceCallbackBound = false
+
+    /** 当前虚拟屏尺寸（建屏时记录，供重挂载与状态显示用） */
+    private var vsWidth = VirtualScreen.DEFAULT_WIDTH
+    private var vsHeight = VirtualScreen.DEFAULT_HEIGHT
     private val logLines = ArrayList<String>()
 
     private val projectionLauncher = registerForActivityResult(
@@ -98,6 +105,7 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         }
 
         registerShizukuListeners()
+        setupResolution()
         setupButtons()
         appendLog("启动完成；模板数=${TemplateLibrary.names().size}")
         binding.btnRefresh.performClick()
@@ -109,6 +117,35 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
             Shizuku.addBinderReceivedListenerSticky(shizukuBinderListener)
             Shizuku.addBinderDeadListener(shizukuDeadListener)
         }.onFailure { appendLog("Shizuku 监听注册失败: ${it.message}") }
+    }
+
+    /**
+     * 分辨率选择。默认 720p。
+     * 改动会存进 GiConfig，下次点「启动虚拟屏」时按新值建屏。
+     * 虚拟屏正在运行时改分辨率，提示用户需重启虚拟屏才生效。
+     */
+    private fun setupResolution() {
+        val cur = GiConfig.get().vscreenHeight
+        val id = when (cur) {
+            480 -> com.okgi.gi.R.id.rb_480p
+            1080 -> com.okgi.gi.R.id.rb_1080p
+            else -> com.okgi.gi.R.id.rb_720p
+        }
+        binding.rgResolution.check(id)
+
+        binding.rgResolution.setOnCheckedChangeListener { _, checkedId ->
+            val h = when (checkedId) {
+                com.okgi.gi.R.id.rb_480p -> 480
+                com.okgi.gi.R.id.rb_1080p -> 1080
+                else -> 720
+            }
+            GiConfig.get().vscreenHeight = h
+            val (w, hh) = GiConfig.get().vscreenSize()
+            appendLog("分辨率设为 ${h}P（${w}x$hh）")
+            if (VirtualScreen.isReady()) {
+                appendLog("  虚拟屏正在运行，需关闭后重新启动才生效")
+            }
+        }
     }
 
     private fun setupButtons() {
@@ -244,8 +281,6 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
      *  - 切后台时 SurfaceView 随 Activity 不可见，不会残留任何浮窗。
      */
     private fun toggleVirtualScreen() {
-        val d = device ?: DeviceController(this).also { device = it }
-
         if (VirtualScreen.isReady()) {
             closeVirtualScreen()
             return
@@ -254,36 +289,52 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         appendLog("=== 启动虚拟屏 ===")
         setVscreenUiRunning(true)
 
-        val w = VirtualScreen.DEFAULT_WIDTH
-        val h = VirtualScreen.DEFAULT_HEIGHT
+        val (w, h) = VirtualScreen.configuredSize()
+        vsWidth = w
+        vsHeight = h
         val dpi = VirtualScreen.DEFAULT_DPI
 
-        // 让 SurfaceView 可见后再建屏，否则拿不到有效 Surface
-        runOnUiThread {
-            binding.cardPreview.visibility = android.view.View.VISIBLE
-            binding.previewHolder.visibility = android.view.View.VISIBLE
-            binding.btnPreviewToggle.text = "收起"
-            previewExpanded = true
-            binding.tvPreviewTitle.text = "游戏画面（启动中…）"
-        }
+        // 先让卡片可见，SurfaceView 才会创建 Surface
+        binding.cardPreview.visibility = android.view.View.VISIBLE
+        binding.previewHolder.visibility = android.view.View.VISIBLE
+        binding.btnPreviewToggle.text = "收起"
+        previewExpanded = true
+        binding.tvPreviewTitle.text = "游戏画面 · 启动中…"
 
-        val sv = binding.previewSurface
-        val holder = sv.holder
-        val surface = holder.surface
-        if (surface != null && surface.isValid) {
-            sv.holder.setFixedSize(w, h)
-            Thread({ startWithSurface(d, surface, w, h, dpi) }, "okgi-vscreen").start()
+        bindSurfaceCallback(w, h)
+    }
+
+    /**
+     * 注册（且只注册一次）预览 SurfaceView 的 SurfaceHolder 回调。
+     *
+     * 这里是「切后台再切回黑屏」的修复核心：
+     *  - 旧实现每次点启动都 addCallback，且 surfaceCreated 里无条件重建虚拟屏。
+     *    切后台时 Surface 被销毁，切回前台 surfaceCreated 再触发，于是把正在跑的
+     *    虚拟屏销毁重建 —— displayId 变了，游戏 task 还挂在已销毁的旧 display 上，
+     *    表现就是回前台后一片黑。
+     *  - 新实现：回调只绑一次。surfaceCreated 时若虚拟屏已存在，只做 setSurface
+     *    重新挂载（改渲染目标），绝不重建；只有虚拟屏不存在时才真正建屏。
+     */
+    private fun bindSurfaceCallback(w: Int, h: Int) {
+        if (surfaceCallbackBound) {
+            // 已绑定：Surface 若已就绪直接建屏，否则等 surfaceCreated 回调
+            val cur = binding.previewSurface.holder.surface
+            if (cur != null && cur.isValid) {
+                binding.previewSurface.holder.setFixedSize(w, h)
+                startOrReattach(cur, w, h)
+            }
             return
         }
+        surfaceCallbackBound = true
 
-        // Surface 尚未创建，等回调
+        val holder = binding.previewSurface.holder
         holder.addCallback(object : android.view.SurfaceHolder.Callback {
             override fun surfaceCreated(h2: android.view.SurfaceHolder) {
-                h2.setFixedSize(w, h)
-                val s2 = h2.surface
-                if (s2 != null && s2.isValid) {
-                    Thread({ startWithSurface(d, s2, w, h, dpi) }, "okgi-vscreen").start()
-                }
+                h2.setFixedSize(vsWidth, vsHeight)
+                val surf = h2.surface
+                if (surf == null || !surf.isValid) return
+                LogBus.i("VScreen", "预览 Surface 就绪 ${vsWidth}x${vsHeight}")
+                startOrReattach(surf, vsWidth, vsHeight)
             }
 
             override fun surfaceChanged(h2: android.view.SurfaceHolder, format: Int, ww: Int, hh: Int) {
@@ -291,13 +342,36 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
             }
 
             override fun surfaceDestroyed(h2: android.view.SurfaceHolder) {
-                // Surface 销毁时必须把渲染目标切回内部缓冲，
-                // 否则 VirtualDisplay 没输出 Surface，屏内 Activity 会被系统杀掉
+                // Surface 失效必须把渲染目标切回内部缓冲，
+                // 否则 VirtualDisplay 没有输出 Surface，屏内游戏会被系统杀掉
                 if (VirtualScreen.isReady()) {
-                    Thread({ VirtualScreen.detachSurface() }, "okgi-vscreen-detach").start()
+                    Thread({ VirtualScreen.detachSurface() }, "okgi-vs-detach").start()
                 }
             }
         })
+    }
+
+    /**
+     * 虚拟屏已存在 -> 只重挂载 Surface；不存在 -> 建屏。
+     * 这样切前后台不会重建 display。
+     */
+    private fun startOrReattach(surface: android.view.Surface, w: Int, h: Int) {
+        if (VirtualScreen.isReady()) {
+            Thread({
+                val ok = VirtualScreen.setSurface(surface)
+                LogBus.i("VScreen", if (ok) "预览已重新挂载（未重建虚拟屏）" else "重新挂载失败")
+                runOnUiThread {
+                    if (ok) {
+                        binding.tvPreviewTitle.text =
+                            "游戏画面 · display ${VirtualScreen.displayId()} · ${w}x$h"
+                    }
+                    refreshState()
+                }
+            }, "okgi-vs-reattach").start()
+            return
+        }
+        val d = device ?: DeviceController(this).also { device = it }
+        Thread({ startWithSurface(d, surface, w, h, VirtualScreen.DEFAULT_DPI) }, "okgi-vscreen").start()
     }
 
     /** 有预览 Surface：虚拟屏直接渲染到这个 Surface */
@@ -358,11 +432,15 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         }, "okgi-vscreen-close").start()
     }
 
-    /** 收起/展开预览画面（不动虚拟屏，只改可见性） */
+    /**
+     * 收起/展开预览画面。
+     * 收起只是把 SurfaceView 设为 INVISIBLE（不销毁 Surface），
+     * 虚拟屏继续运行、抓帧照常，避免因 Surface 销毁导致游戏被系统回收。
+     */
     private fun togglePreviewCard() {
         previewExpanded = !previewExpanded
         binding.previewHolder.visibility =
-            if (previewExpanded) android.view.View.VISIBLE else android.view.View.GONE
+            if (previewExpanded) android.view.View.VISIBLE else android.view.View.INVISIBLE
         binding.btnPreviewToggle.text = if (previewExpanded) "收起" else "展开"
     }
 
@@ -482,6 +560,20 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         super.onResume()
         LogBus.addListener(this)
         refreshState()
+
+        // 切回前台：SurfaceView 的 Surface 可能是新建的，需要把虚拟屏渲染目标重挂回去。
+        // 只重挂、不重建，否则 displayId 变化会导致游戏落到已销毁的旧 display 上（黑屏）。
+        if (VirtualScreen.isReady() && !VirtualScreen.hasPreview()) {
+            val surf = binding.previewSurface.holder.surface
+            if (surf != null && surf.isValid) {
+                binding.previewSurface.holder.setFixedSize(vsWidth, vsHeight)
+                Thread({
+                    val ok = VirtualScreen.setSurface(surf)
+                    LogBus.i("VScreen", if (ok) "回前台：预览已重挂" else "回前台：重挂失败")
+                    runOnUiThread { refreshState() }
+                }, "okgi-vs-resume").start()
+            }
+        }
     }
 
     override fun onPause() {

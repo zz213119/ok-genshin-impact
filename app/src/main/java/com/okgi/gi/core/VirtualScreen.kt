@@ -20,10 +20,18 @@ import com.okgi.gi.touch.VirtualScreenInfo
  */
 object VirtualScreen {
 
-    /** 创建/抓帧都按这个尺寸；与 TemplateLibrary 的参考系一致 */
+    /** 兜底尺寸：模板参考系 1600x720（也就是 720p 预设） */
     const val DEFAULT_WIDTH = 1600
     const val DEFAULT_HEIGHT = 720
     const val DEFAULT_DPI = 240
+
+    /** 当前配置对应的虚拟屏尺寸。模板匹配会自动缩放到 1600x720 参考系，所以任意分辨率都可用。 */
+    fun configuredSize(): Pair<Int, Int> = runCatching {
+        GiConfig.get().vscreenSize()
+    }.getOrDefault(Pair(DEFAULT_WIDTH, DEFAULT_HEIGHT))
+
+    fun configuredWidth(): Int = configuredSize().first
+    fun configuredHeight(): Int = configuredSize().second
 
     @Volatile
     private var cachedId: Int = -1

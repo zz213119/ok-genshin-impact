@@ -144,6 +144,11 @@ class VirtualScreenDriver {
         if (surface != null && !surface.isValid) return false
         return runCatching {
             synchronized(captureLock) {
+                // 同一个 Surface 重复挂载会让画面闪黑，先比较再决定
+                val cur = previewSurface
+                if (surface != null && cur === surface && surface.isValid) {
+                    return@synchronized true
+                }
                 vd.setSurface(surface ?: reader.surface)
                 previewSurface = surface
             }
@@ -153,10 +158,14 @@ class VirtualScreenDriver {
 
     /**
      * 抓一帧，写成 screencap 原始格式到 path。
-     * 有预览 Surface 时会临时切换渲染目标，读完自动切回。
+     *
+     * 有预览 Surface 时：先把渲染目标切到 sink，读完立刻切回预览。
+     * 这是唯一会让画面"闪一下"的地方，所以只在真正需要帧时才做，
+     * 且用 acquireLatestImage 直接取最新帧，不做多轮盲等。
+     *
      * @return 写入字节数，<=0 表示失败
      */
-    fun grabTo(path: String, timeoutMs: Long = 1500): Long {
+    fun grabTo(path: String, timeoutMs: Long = 900): Long {
         val vd = virtualDisplay ?: return -1
         val reader = sink ?: return -1
         val hd = handler ?: return -1
@@ -173,7 +182,7 @@ class VirtualScreenDriver {
 
                 var image: Image? = null
                 var attempt = 0
-                while (image == null && attempt < 4) {
+                while (image == null && attempt < 3) {
                     attempt++
                     val latch = CountDownLatch(1)
                     runCatching {
@@ -185,11 +194,11 @@ class VirtualScreenDriver {
                     runCatching { cand = reader.acquireLatestImage() }
                     val img = cand
                     if (img == null) {
-                        runCatching { Thread.sleep(60) }
+                        runCatching { Thread.sleep(40) }
                         continue
                     }
                     // 切换 Surface 后的首帧常见全黑，丢弃重试
-                    if (attempt < 4 && isBlank(img)) {
+                    if (attempt < 3 && isBlank(img)) {
                         runCatching { img.close() }
                         continue
                     }
