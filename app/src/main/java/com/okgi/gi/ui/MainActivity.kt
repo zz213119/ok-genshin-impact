@@ -253,6 +253,16 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
             return
         }
 
+        // 预览窗要 TYPE_APPLICATION_OVERLAY，先确认权限，缺了直接引导
+        if (!overlay.canDrawOverlay()) {
+            appendLog("=== 缺少悬浮窗权限 ===")
+            appendLog("  预览窗需要「显示在其他应用上层」，已跳到授权页")
+            appendLog("  打开开关后回到本页，再点一次「启动虚拟屏」")
+            toast("请允许「显示在其他应用上层」后再启动")
+            overlay.requestOverlayPermission()
+            return
+        }
+
         val d = device ?: DeviceController(this).also { device = it }
         appendLog("=== 启动虚拟屏 ===")
         binding.btnVscreen.text = "关闭虚拟屏"
@@ -291,7 +301,14 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
                     appendLog("  预览窗：拿不到 Display 对象")
                 } else {
                     val shown = overlay.show(disp, "虚拟屏 $id · ${VirtualScreen.width()}x${VirtualScreen.height()}")
-                    appendLog(if (shown) "  预览窗已弹出（右上角，可拖动，右上 X 关闭）" else "  预览窗弹出失败，看 OKGI/Overlay 日志")
+                    if (shown) {
+                        appendLog("  预览窗已弹出（右上角，可拖动，右上 X 关闭）")
+                    } else {
+                        appendLog("  预览窗失败：${overlay.lastError ?: "未知原因"}")
+                        if (!overlay.canDrawOverlay()) {
+                            overlay.requestOverlayPermission()
+                        }
+                    }
                 }
             }
 
@@ -368,6 +385,9 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         sb.appendLine("虚拟屏：${if (VirtualScreen.isReady()) "运行中 display=${VirtualScreen.displayId()} ${VirtualScreen.width()}x${VirtualScreen.height()}" else "未启动"}")
         sb.appendLine("注入目标：${if (InputDispatcher.targetDisplayId > 0) "display ${InputDispatcher.targetDisplayId}" else "主屏"}")
         sb.appendLine("预览窗：${if (vsOverlay?.isShowing() == true) "显示中" else "未显示"}")
+        val overlayOk = vsOverlay?.canDrawOverlay()
+            ?: android.provider.Settings.canDrawOverlays(this)
+        sb.appendLine("悬浮窗权限：${if (overlayOk) "已授予" else "未授予（预览窗需要）"}")
         binding.tvState.text = sb.toString()
     }
 

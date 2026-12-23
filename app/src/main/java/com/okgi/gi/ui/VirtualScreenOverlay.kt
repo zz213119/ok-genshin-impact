@@ -38,6 +38,11 @@ class VirtualScreenOverlay(private val context: Context) {
     @Volatile
     private var attached = false
 
+    /** 最近一次失败原因，供界面显示 */
+    @Volatile
+    var lastError: String? = null
+        private set
+
     private val main = Handler(Looper.getMainLooper())
 
     fun isShowing(): Boolean = attached
@@ -51,6 +56,12 @@ class VirtualScreenOverlay(private val context: Context) {
      */
     fun show(display: Display, title: String): Boolean {
         if (attached) hide()
+        // TYPE_APPLICATION_OVERLAY 必须有「显示在其他应用上层」，否则 BadTokenException(2038)
+        if (!canDrawOverlay()) {
+            lastError = "缺少「显示在其他应用上层」权限"
+            android.util.Log.w("OKGI/Overlay", "没有悬浮窗权限，跳过预览窗")
+            return false
+        }
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return false
         windowManager = wm
         displayId = display.displayId
@@ -209,4 +220,20 @@ class VirtualScreenOverlay(private val context: Context) {
 
     private fun dp(v: Int): Int =
         (v * context.resources.displayMetrics.density).toInt()
+
+    /** 是否已有悬浮窗权限 */
+    fun canDrawOverlay(): Boolean = android.provider.Settings.canDrawOverlays(context)
+
+    /** 跳到系统的「显示在其他应用上层」授权页 */
+    fun requestOverlayPermission() {
+        runCatching {
+            val intent = android.content.Intent(
+                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:" + context.packageName)
+            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }.onFailure {
+            android.util.Log.w("OKGI/Overlay", "跳授权页失败: ${it.message}")
+        }
+    }
 }
