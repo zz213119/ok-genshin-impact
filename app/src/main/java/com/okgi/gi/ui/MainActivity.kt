@@ -33,8 +33,8 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
 
     private lateinit var binding: ActivityMainBinding
     private var device: DeviceController? = null
-    /** 虚拟屏预览悬浮窗 */
-    private var vsOverlay: VirtualScreenOverlay? = null
+    /** 内嵌预览是否已展开（SurfaceView 可见） */
+    private var previewExpanded = true
     private val logLines = ArrayList<String>()
 
     private val projectionLauncher = registerForActivityResult(
@@ -172,6 +172,7 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         }
 
         binding.btnVscreen.setOnClickListener { toggleVirtualScreen() }
+        binding.btnPreviewToggle.setOnClickListener { togglePreviewCard() }
         binding.btnSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
@@ -235,22 +236,17 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
     /**
      * 虚拟屏开关。
      *
-     * 启动顺序（关键）：
-     *  1. 先建预览悬浮窗。SurfaceView 必须在窗口挂上之后才会回调 surfaceCreated，
-     *     所以不能「先建虚拟屏再去拿 Surface」。
-     *  2. surfaceCreated 回调里拿到 Surface，用它作为渲染目标建虚拟屏
-     *     （createWithSurface）。这样画面一出现就在预览窗里，不存在"建了屏却没画面"。
-     *  3. 若用户没给悬浮窗权限，退化为 headless 模式：不建预览窗，直接建屏到内部缓冲，
-     *     只抓帧、看不见。日志会写清楚当前是哪种模式。
+     * 预览走 App 页面内嵌的 SurfaceView（card_preview / preview_surface），
+     * 不用系统悬浮窗：
+     *  - SurfaceView 属于本 Activity 的视图树，Surface 直接交给 Shizuku 进程
+     *    作为虚拟屏渲染目标，SurfaceFlinger 直接合成，零拷贝实时。
+     *  - 因此不需要「显示在其他应用上层」权限。
+     *  - 切后台时 SurfaceView 随 Activity 不可见，不会残留任何浮窗。
      */
     private fun toggleVirtualScreen() {
         val d = device ?: DeviceController(this).also { device = it }
-        val overlay = vsOverlay ?: VirtualScreenOverlay(this).also {
-            it.onCloseRequested = { closeVirtualScreen() }
-            vsOverlay = it
-        }
 
-        if (VirtualScreen.isReady() || overlay.isShowing()) {
+        if (VirtualScreen.isReady()) {
             closeVirtualScreen()
             return
         }
@@ -258,33 +254,50 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         appendLog("=== 启动虚拟屏 ===")
         setVscreenUiRunning(true)
 
-        val dpi = VirtualScreen.DEFAULT_DPI
         val w = VirtualScreen.DEFAULT_WIDTH
         val h = VirtualScreen.DEFAULT_HEIGHT
+        val dpi = VirtualScreen.DEFAULT_DPI
 
-        // 无悬浮窗权限 -> 纯后台 headless
-        if (!overlay.canDrawOverlay()) {
-            appendLog("  未授予「显示在其他应用上层」，改用纯后台模式（可抓帧，但看不见画面）")
-            appendLog("  需要看画面请授权后再点一次")
-            Thread({ startHeadless(d, w, h, dpi) }, "okgi-vscreen").start()
+        // 让 SurfaceView 可见后再建屏，否则拿不到有效 Surface
+        runOnUiThread {
+            binding.cardPreview.visibility = android.view.View.VISIBLE
+            binding.previewHolder.visibility = android.view.View.VISIBLE
+            binding.btnPreviewToggle.text = "收起"
+            previewExpanded = true
+            binding.tvPreviewTitle.text = "游戏画面（启动中…）"
+        }
+
+        val sv = binding.previewSurface
+        val holder = sv.holder
+        val surface = holder.surface
+        if (surface != null && surface.isValid) {
+            sv.holder.setFixedSize(w, h)
+            Thread({ startWithSurface(d, surface, w, h, dpi) }, "okgi-vscreen").start()
             return
         }
 
-        val shown = overlay.show(
-            title = "虚拟屏启动中…",
-            widthPx = w,
-            heightPx = h,
-            reuseDisplayId = -1
-        ) { surface ->
-            // surfaceCreated 回调：拿到 Surface 才开始建屏
-            Thread({ startWithSurface(d, surface, w, h, dpi) }, "okgi-vscreen").start()
-        }
+        // Surface 尚未创建，等回调
+        holder.addCallback(object : android.view.SurfaceHolder.Callback {
+            override fun surfaceCreated(h2: android.view.SurfaceHolder) {
+                h2.setFixedSize(w, h)
+                val s2 = h2.surface
+                if (s2 != null && s2.isValid) {
+                    Thread({ startWithSurface(d, s2, w, h, dpi) }, "okgi-vscreen").start()
+                }
+            }
 
-        if (!shown) {
-            appendLog("  预览窗创建失败：${overlay.lastError ?: "未知原因"}")
-            appendLog("  改用纯后台模式")
-            Thread({ startHeadless(d, w, h, dpi) }, "okgi-vscreen").start()
-        }
+            override fun surfaceChanged(h2: android.view.SurfaceHolder, format: Int, ww: Int, hh: Int) {
+                LogBus.i("VScreen", "预览 Surface 尺寸 ${ww}x$hh")
+            }
+
+            override fun surfaceDestroyed(h2: android.view.SurfaceHolder) {
+                // Surface 销毁时必须把渲染目标切回内部缓冲，
+                // 否则 VirtualDisplay 没输出 Surface，屏内 Activity 会被系统杀掉
+                if (VirtualScreen.isReady()) {
+                    Thread({ VirtualScreen.detachSurface() }, "okgi-vscreen-detach").start()
+                }
+            }
+        })
     }
 
     /** 有预览 Surface：虚拟屏直接渲染到这个 Surface */
@@ -305,10 +318,7 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         val info = VirtualScreen.createWithSurface(surface, w, h, dpi)
         if (!info.ok) {
             appendLog("  虚拟屏创建失败: ${info.message}")
-            runOnUiThread {
-                setVscreenUiRunning(false)
-                vsOverlay?.hide()
-            }
+            runOnUiThread { setVscreenUiRunning(false) }
             return
         }
 
@@ -316,10 +326,10 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         InputDispatcher.targetDisplayId = id
         InputDispatcher.screenWidth = w
         InputDispatcher.screenHeight = h
-        appendLog("  虚拟屏 display=$id ${w}x$h（预览模式）")
+        appendLog("  虚拟屏 display=$id ${w}x$h（内嵌预览）")
 
         runOnUiThread {
-            vsOverlay?.updateTitle("虚拟屏 $id · ${w}x$h")
+            binding.tvPreviewTitle.text = "游戏画面 · display $id · ${w}x$h"
         }
 
         val moved = VirtualScreen.launchGameToVirtual(d.gamePackageList())
@@ -329,39 +339,9 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         runOnUiThread { refreshState() }
     }
 
-    /** 无预览：渲染到内部缓冲，只能抓帧 */
-    private fun startHeadless(d: DeviceController, w: Int, h: Int, dpi: Int) {
-        if (ShizukuBridge.connect() == ShizukuBridge.Mode.NONE) {
-            appendLog("  失败：没有 Shizuku / root")
-            runOnUiThread { setVscreenUiRunning(false) }
-            return
-        }
-        d.usePrivilegedShell()
-
-        val info = VirtualScreen.create(w, h, dpi)
-        if (!info.ok) {
-            appendLog("  虚拟屏创建失败: ${info.message}")
-            runOnUiThread { setVscreenUiRunning(false) }
-            return
-        }
-
-        val id = info.displayId
-        InputDispatcher.targetDisplayId = id
-        InputDispatcher.screenWidth = w
-        InputDispatcher.screenHeight = h
-        appendLog("  虚拟屏 display=$id ${w}x$h（后台模式，无画面）")
-
-        val moved = VirtualScreen.launchGameToVirtual(d.gamePackageList())
-        appendLog(if (moved) "  游戏已移入虚拟屏，等加载" else "  游戏未能移入，虚拟屏里会是空屏")
-
-        Thread.sleep(3000)
-        runOnUiThread { refreshState() }
-    }
-
-    /** 关闭虚拟屏：先收预览窗，再销毁虚拟屏，注入目标切回主屏 */
+    /** 关闭虚拟屏：销毁虚拟屏，注入目标切回主屏，隐藏预览卡片 */
     private fun closeVirtualScreen() {
         appendLog("=== 关闭虚拟屏 ===")
-        runCatching { vsOverlay?.hide() }
         InputDispatcher.targetDisplayId = 0
         Thread({
             VirtualScreen.destroy()
@@ -370,10 +350,20 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
             InputDispatcher.screenHeight = sh
             runOnUiThread {
                 setVscreenUiRunning(false)
+                binding.cardPreview.visibility = android.view.View.GONE
+                binding.tvPreviewTitle.text = "游戏画面"
                 refreshState()
             }
             appendLog("  已关闭，注入目标切回主屏 ${sw}x$sh")
         }, "okgi-vscreen-close").start()
+    }
+
+    /** 收起/展开预览画面（不动虚拟屏，只改可见性） */
+    private fun togglePreviewCard() {
+        previewExpanded = !previewExpanded
+        binding.previewHolder.visibility =
+            if (previewExpanded) android.view.View.VISIBLE else android.view.View.GONE
+        binding.btnPreviewToggle.text = if (previewExpanded) "收起" else "展开"
     }
 
     /** 主屏当前尺寸（按 rotation 交换宽高） */
@@ -463,11 +453,8 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         sb.appendLine("屏幕：${InputDispatcher.screenWidth}x${InputDispatcher.screenHeight}")
         sb.appendLine("虚拟屏：${if (VirtualScreen.isReady()) "运行中 display=${VirtualScreen.displayId()} ${VirtualScreen.width()}x${VirtualScreen.height()} ${if (VirtualScreen.hasPreview()) "预览中" else "后台"}" else "未启动"}")
         sb.appendLine("注入目标：${if (InputDispatcher.targetDisplayId > 0) "display ${InputDispatcher.targetDisplayId}" else "主屏"}")
-        sb.appendLine("预览窗：${if (vsOverlay?.isShowing() == true) "显示中" else "未显示"}")
-        sb.appendLine("渲染目标：${if (VirtualScreen.hasPreview()) "预览 Surface（实时可见）" else "内部缓冲（仅抓帧）"}")
-        val overlayOk = vsOverlay?.canDrawOverlay()
-            ?: android.provider.Settings.canDrawOverlays(this)
-        sb.appendLine("悬浮窗权限：${if (overlayOk) "已授予" else "未授予（预览窗需要）"}")
+        sb.appendLine("预览画面：${if (VirtualScreen.hasPreview()) "页内实时显示" else "未挂载"}")
+        sb.appendLine("悬浮窗权限：不需要（预览内嵌在页面里）")
         binding.tvState.text = sb.toString()
     }
 
@@ -503,8 +490,8 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
     }
 
     override fun onDestroy() {
-        runCatching { vsOverlay?.hide() }
-        vsOverlay = null
+        // 预览 SurfaceView 随 Activity 销毁，先把虚拟屏渲染目标切回内部缓冲
+        runCatching { if (VirtualScreen.isReady()) VirtualScreen.detachSurface() }
         runCatching {
             Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
             Shizuku.removeBinderReceivedListener(shizukuBinderListener)
