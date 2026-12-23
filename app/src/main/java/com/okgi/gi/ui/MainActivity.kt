@@ -44,6 +44,9 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
     private var vsHeight = VirtualScreen.DEFAULT_HEIGHT
     private val logLines = ArrayList<String>()
 
+    /** 日志是否自动跟随最新一行；用户手动上滑后暂停跟随，滑回底部自动恢复 */
+    private var logAutoScroll = true
+
     private val projectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -209,6 +212,19 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         }
 
         binding.btnVscreen.setOnClickListener { toggleVirtualScreen() }
+
+        // 日志区滚动监听：用户上滑就暂停自动跟随，滑到底自动恢复。
+        // 旧实现只在追加日志时 fullScroll 到底，用户上滑想看历史，
+        // 下一条日志立刻把视图强行拉回底部，表现为「日志无法滑动」。
+        binding.scrollLog.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            val child = binding.scrollLog.getChildAt(0)
+            if (child == null) return@setOnScrollChangeListener
+            val viewport = binding.scrollLog.height - binding.scrollLog.paddingTop -
+                binding.scrollLog.paddingBottom
+            val contentHeight = child.height
+            val distanceToBottom = contentHeight - (scrollY + viewport)
+            logAutoScroll = distanceToBottom <= dpToPx(24)
+        }
         binding.btnPreviewToggle.setOnClickListener { togglePreviewCard() }
         binding.btnSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
@@ -541,10 +557,15 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
             logLines.add(msg)
             while (logLines.size > 400) logLines.removeAt(0)
             binding.tvLog.text = logLines.joinToString("\n")
-            binding.scrollLog.post { binding.scrollLog.fullScroll(android.view.View.FOCUS_DOWN) }
+            if (logAutoScroll) {
+                binding.scrollLog.post { binding.scrollLog.fullScroll(android.view.View.FOCUS_DOWN) }
+            }
         }
         LogBus.i("UI", msg)
     }
+
+    private fun dpToPx(v: Int): Int =
+        (v * resources.displayMetrics.density).toInt()
 
     private fun toast(msg: String) = runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
 

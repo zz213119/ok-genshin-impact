@@ -11,12 +11,54 @@ class DailyTask(device: DeviceController) : BaseTask(device) {
 
     override val name: String = "每日领取"
 
-    /** 打开派蒙菜单；手动先打开菜单也可以 */
+    /**
+     * 打开派蒙菜单；若用户已手动打开也直接返回 true。
+     *
+     * 坐标基准随分辨率变化：派蒙头像在原神 UI 里是固定比例位置，
+     * tapRatio 会用当前注入目标坐标系换算，所以 480p/720p/1080p 都适用。
+     * 旧实现只点一次就等文字，虚拟屏刚建好时画面可能还没渲染出来，
+     * 第一帧是黑的，点击和识别都会失败 —— 这里加「先抓一帧确认画面非黑」。
+     */
     private fun openMenu(): Boolean {
         if (findText("冒险之证", "纪行") != null) return true
-        device.grabFrame()?.release()
-        tapRatio(0.055f, 0.042f)
-        return waitText("冒险之证", "纪行", timeoutMs = 4000) != null
+
+        // 先确认能抓到非黑画面；黑屏时点击没有意义
+        var tries = 0
+        var ready = false
+        while (tries < 6) {
+            tries++
+            val f = device.grabFrame()
+            if (f == null) {
+                sleep(600)
+                continue
+            }
+            val mean = runCatching {
+                val m = org.opencv.core.Core.mean(f.mat)
+                (m.`val`[0] + m.`val`[1] + m.`val`[2]) / 3.0
+            }.getOrDefault(0.0)
+            f.release()
+            if (mean > 6.0) {
+                ready = true
+                break
+            }
+            log("画面还是黑的（均值 %.1f），等虚拟屏渲染".format(mean))
+            sleep(800)
+        }
+        if (!ready) {
+            warn("虚拟屏画面始终为黑，无法操作")
+            return false
+        }
+
+        // 点派蒙头像，最多重试 2 次
+        var attempt = 0
+        while (attempt < 2) {
+            attempt++
+            tapRatio(0.055f, 0.042f)
+            if (waitText("冒险之证", "纪行", timeoutMs = 4500) != null) return true
+            log("第 $attempt 次点派蒙头像没打开菜单，重试")
+            sleep(600)
+        }
+        return false
     }
 
     private fun back() {

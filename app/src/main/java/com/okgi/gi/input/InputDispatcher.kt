@@ -15,11 +15,24 @@ import com.okgi.gi.touch.TouchPacket
  */
 object InputDispatcher {
 
+    /**
+     * 真实物理屏尺寸（来自 wm size，横屏取 max/min）。
+     * 绝不能拿虚拟屏的尺寸覆盖它，否则比例换算会把虚拟屏坐标当成主屏坐标。
+     */
     @Volatile
-    /** 物理屏幕长边/短边，横竖屏切换不影响，用于判断是否横屏 */
     var physicalWidth: Int = 2800
+
+    @Volatile
     var physicalHeight: Int = 1260
+
+    /**
+     * 当前注入目标的坐标系尺寸。
+     *  - targetDisplayId == 0：主屏尺寸
+     *  - targetDisplayId > 0：虚拟屏尺寸
+     */
+    @Volatile
     var screenWidth: Int = 1080
+
     @Volatile
     var screenHeight: Int = 2400
 

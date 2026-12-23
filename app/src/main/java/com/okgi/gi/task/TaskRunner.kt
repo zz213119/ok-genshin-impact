@@ -1,6 +1,7 @@
 package com.okgi.gi.task
 
 import com.okgi.gi.core.DeviceController
+import com.okgi.gi.core.VirtualScreen
 
 /** 任务调度器：同一时间只跑一个任务，停止对整条链生效 */
 object TaskRunner {
@@ -56,7 +57,13 @@ object TaskRunner {
                 summary.add("OCR 加载失败")
                 return
             }
-            device.launchGame()
+            // 虚拟屏在跑时游戏已经在虚拟屏里，绝不能 launchGame()，
+            // 否则会把游戏拉到主屏，虚拟屏里变空屏，后续全部识别/点击失效。
+            if (!VirtualScreen.isReady()) {
+                device.launchGame()
+            } else {
+                cb.onLog("虚拟屏运行中，跳过主屏启动")
+            }
             cb.onLog("5 秒后开始")
             var waited = 0
             while (waited < 5000 && !stopRequested) {

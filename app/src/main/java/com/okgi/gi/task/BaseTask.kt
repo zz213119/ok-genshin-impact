@@ -101,13 +101,22 @@ abstract class BaseTask(protected val device: DeviceController) {
         return !isCancelled()
     }
 
-    /** 按屏幕比例点击，仅用于没有文字的固定图标 */
+    /**
+     * 按屏幕比例点击，仅用于没有文字的固定图标。
+     *
+     * 坐标基准必须是「当前注入目标」的坐标系：
+     *  - 虚拟屏（targetDisplayId > 0）：用虚拟屏帧尺寸，例如 1600x720
+     *  - 主屏（targetDisplayId == 0）：用主屏帧尺寸；若拿到的是竖屏尺寸说明
+     *    还没同步到横屏，退回物理屏长边/短边
+     * 旧实现无条件在 w<=h 时用物理尺寸兜底，虚拟屏 1280x576（也是 w>h）虽然能过，
+     * 但一旦物理尺寸被污染成 1600x2800，比例就会算错。
+     */
     protected fun tapRatio(rx: Float, ry: Float, holdMs: Long = 45) {
         if (isCancelled()) return
-        // screenWidth/screenHeight 是当前帧尺寸；若还是竖屏说明没同步，用物理横屏尺寸保底
         var w = InputDispatcher.screenWidth
         var h = InputDispatcher.screenHeight
-        if (w <= h) {
+        val onVirtual = InputDispatcher.targetDisplayId > 0
+        if (!onVirtual && w <= h) {
             val pw = InputDispatcher.physicalWidth
             val ph = InputDispatcher.physicalHeight
             if (pw > ph) {
@@ -115,6 +124,11 @@ abstract class BaseTask(protected val device: DeviceController) {
                 h = ph
             }
         }
+        if (w <= 0 || h <= 0) {
+            warn("屏幕尺寸未知，跳过点击 ($rx,$ry)")
+            return
+        }
+        log("tapRatio ${"%.3f".format(rx)},${"%.3f".format(ry)} -> ${(w * rx).toInt()},${(h * ry).toInt()}")
         InputDispatcher.tap(w * rx, h * ry, holdMs)
     }
 

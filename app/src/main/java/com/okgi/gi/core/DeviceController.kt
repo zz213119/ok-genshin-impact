@@ -45,6 +45,14 @@ class DeviceController(private val context: Context) {
             ?: projection.screenHeight.takeIf { it > 0 }
             ?: InputDispatcher.screenHeight
 
+    /**
+     * 同步当前帧尺寸到注入坐标系。
+     *
+     * 关键：这里只改 screenWidth/screenHeight（注入目标坐标系），
+     * 绝不再去改 physicalWidth/physicalHeight。旧实现在这里做 maxOf()，
+     * 虚拟屏 1600x720 一帧就把物理尺寸污染成 1600x2800（短边被拉到 1600），
+     * 之后 tapRatio 的比例换算全部错乱，点击落到屏幕外。
+     */
     private fun syncSize(w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
         if (w == lastFrameWidth && h == lastFrameHeight) return
@@ -52,11 +60,11 @@ class DeviceController(private val context: Context) {
         lastFrameHeight = h
         InputDispatcher.screenWidth = w
         InputDispatcher.screenHeight = h
-        if (w >= h) {
-            InputDispatcher.physicalWidth = maxOf(InputDispatcher.physicalWidth, w)
-            InputDispatcher.physicalHeight = maxOf(InputDispatcher.physicalHeight, h)
-        }
-        LogBus.i("Device", "frame size synced -> ${w}x${h} physical=${InputDispatcher.physicalWidth}x${InputDispatcher.physicalHeight}")
+        LogBus.i(
+            "Device",
+            "frame size synced -> ${w}x$h targetDisplay=${InputDispatcher.targetDisplayId} " +
+                "physical=${InputDispatcher.physicalWidth}x${InputDispatcher.physicalHeight}"
+        )
     }
 
     fun prepareTemplates() {
@@ -106,8 +114,9 @@ class DeviceController(private val context: Context) {
                 val a = m.groupValues[1].toInt()
                 val b = m.groupValues[2].toInt()
                 if (a > 0 && b > 0) {
-                    InputDispatcher.physicalWidth = a
-                    InputDispatcher.physicalHeight = b
+                    // physicalWidth/Height 语义是「物理屏长边/短边」，与旋转无关
+                    InputDispatcher.physicalWidth = maxOf(a, b)
+                    InputDispatcher.physicalHeight = minOf(a, b)
                     if (InputDispatcher.screenWidth <= 0 || InputDispatcher.screenHeight <= 0) {
                         InputDispatcher.screenWidth = maxOf(a, b)
                         InputDispatcher.screenHeight = minOf(a, b)
