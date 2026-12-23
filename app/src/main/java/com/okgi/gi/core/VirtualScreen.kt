@@ -166,7 +166,14 @@ object VirtualScreen {
         }
     }
 
-    /** 把原神启动到虚拟屏。失败返回 false，调用方回退到普通启动 */
+    /**
+     * 把游戏启动到虚拟屏。
+     *
+     * 必须用 --activity-multiple-task 而不是 --activity-single-top：
+     * 游戏若已在主屏有 task，single-top 会把那个旧 task 拉到前台，而不会在
+     * 虚拟屏上新建 task，结果就是「进程在跑、虚拟屏全黑」。
+     * 启动前先 force-stop，确保是全新冷启动，避免旧 task 抢前台。
+     */
     fun launchGameToVirtual(gamePackages: List<String>): Boolean {
         val id = displayId()
         if (id <= 0) {
@@ -174,15 +181,34 @@ object VirtualScreen {
             return false
         }
         for (pkg in gamePackages) {
+            val comp = ShizukuBridge.shell(
+                "cmd package resolve-activity --brief $pkg | tail -1"
+            ).trim()
+            if (comp.isBlank() || !comp.contains("/")) {
+                LogBus.w("VScreen", "$pkg 未安装或解析不到入口 Activity")
+                continue
+            }
+
+            ShizukuBridge.shell("am force-stop $pkg")
+            // 等旧进程真正退出，避免新进程与正在退出的旧进程撞车
+            var waited = 0
+            while (waited < 3000) {
+                val alive = ShizukuBridge.shell("pidof $pkg").trim()
+                if (alive.isEmpty()) break
+                Thread.sleep(150)
+                waited += 150
+            }
+            Thread.sleep(400)
+
             val out = ShizukuBridge.shell(
-                "am start --display $id --activity-single-top " +
-                    "\$(cmd package resolve-activity --brief $pkg | tail -1)"
+                "am start --display $id " +
+                    "--activity-multiple-task --activity-exclude-from-recents -W -n $comp"
             )
-            if (out.contains("Starting") || out.contains("Warning")) {
-                LogBus.i("VScreen", "已把 $pkg 启动到 display $id")
+            if (out.contains("Starting") || out.contains("Warning") || out.contains("Status: ok")) {
+                LogBus.i("VScreen", "已把 $pkg 启动到 display $id ($comp)")
                 return true
             }
-            LogBus.w("VScreen", "启动 $pkg 到 display $id 失败: ${out.take(160)}")
+            LogBus.w("VScreen", "启动 $pkg 到 display $id 失败: ${out.take(200)}")
         }
         return false
     }

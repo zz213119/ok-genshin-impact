@@ -82,9 +82,29 @@ class VirtualScreenDriver {
             val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
             sink = reader
 
-            val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+            // 隐藏常量直接用字面值（编译期不可见）：
+            //   1<<6  SUPPORTS_TOUCH            触摸屏类型
+            //   1<<8  DESTROY_CONTENT_ON_REMOVAL 移除时销毁内容
+            //   1<<10 TRUSTED                   允许 display 承载 Activity Task（关键！缺了就 canHostTasks=false）
+            //   1<<11 OWN_DISPLAY_GROUP         独立 display group
+            //   1<<12 ALWAYS_UNLOCKED           不跟随锁屏
+            //   1<<13 TOUCH_FEEDBACK_DISABLED   关掉触摸反馈圈
+            //   1<<14 OWN_FOCUS                 自带焦点（14+）
+            //   1<<15 DEVICE_DISPLAY_GROUP      与物理屏同组（14+）
+            //   1<<16 STEAL_TOP_FOCUS_DISABLED  不抢主屏焦点（14+）
+            var flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-                128 // VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH，隐藏常量，写字面值
+                (1 shl 6) or
+                (1 shl 8) or
+                (1 shl 10) or
+                (1 shl 11) or
+                (1 shl 12) or
+                (1 shl 13)
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                flags = flags or (1 shl 14) or (1 shl 15) or (1 shl 16)
+            }
+            android.util.Log.i("OKGI/VScreen", "createVirtualDisplay flags=0x${flags.toString(16)}")
 
             val validTarget = target?.takeIf { it.isValid }
             val vd = dm.createVirtualDisplay(
