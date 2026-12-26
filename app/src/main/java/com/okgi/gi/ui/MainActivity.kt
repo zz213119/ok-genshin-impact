@@ -29,7 +29,7 @@ import com.okgi.gi.task.TaskRunner
 import com.okgi.gi.vision.TemplateLibrary
 import rikka.shizuku.Shizuku
 
-class MainActivity : AppCompatActivity(), LogBus.Listener {
+class MainActivity : AppCompatActivity(), LogBus.Listener, DebugReceiver.Host {
 
     private lateinit var binding: ActivityMainBinding
     private var device: DeviceController? = null
@@ -46,6 +46,9 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
 
     /** 日志是否自动跟随最新一行；用户手动上滑后暂停跟随，滑回底部自动恢复 */
     private var logAutoScroll = true
+
+    /** 调试广播接收器（shell 可触发虚拟屏，不必点界面） */
+    private var debugReceiver: DebugReceiver? = null
 
     private val projectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -590,6 +593,44 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
         LogBus.i("UI", msg)
     }
 
+    // ==================== DebugReceiver.Host ====================
+
+    override fun debugStartVirtualScreen() {
+        runOnUiThread {
+            if (VirtualScreen.isReady()) {
+                appendLog("调试命令 on：虚拟屏已在运行")
+                return@runOnUiThread
+            }
+            toggleVirtualScreen()
+        }
+    }
+
+    override fun debugCloseVirtualScreen() {
+        runOnUiThread {
+            if (VirtualScreen.isReady()) closeVirtualScreen()
+        }
+    }
+
+    override fun debugContext(): Context = this
+
+    private fun registerDebugReceiver() {
+        if (debugReceiver != null) return
+        val r = DebugReceiver()
+        debugReceiver = r
+        DebugReceiver.host = this
+        runCatching {
+            registerReceiver(r, android.content.IntentFilter(DebugReceiver.ACTION))
+            appendLog("调试广播已就绪：am broadcast -a com.okgi.gi.DEBUG --es cmd on|off|cap|info|tap")
+        }.onFailure { appendLog("调试广播注册失败: ${it.message}") }
+    }
+
+    private fun unregisterDebugReceiver() {
+        val r = debugReceiver ?: return
+        runCatching { unregisterReceiver(r) }
+        debugReceiver = null
+        DebugReceiver.host = null
+    }
+
     private fun dpToPx(v: Int): Int =
         (v * resources.displayMetrics.density).toInt()
 
@@ -606,6 +647,7 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
     override fun onResume() {
         super.onResume()
         LogBus.addListener(this)
+        registerDebugReceiver()
         refreshState()
 
         // 切回前台：SurfaceView 的 Surface 可能是新建的，需要把虚拟屏渲染目标重挂回去。
@@ -625,6 +667,9 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
 
     override fun onPause() {
         LogBus.removeListener(this)
+        // 界面离开前台时保留 receiver 会让 on/off 指向已不可用的 Surface，
+        // 所以随 Activity 一起注销；回到前台会重新注册。
+        unregisterDebugReceiver()
         super.onPause()
     }
 
