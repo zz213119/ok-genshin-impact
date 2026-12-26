@@ -47,8 +47,6 @@ class MainActivity : AppCompatActivity(), LogBus.Listener, DebugHost {
     /** 日志是否自动跟随最新一行；用户手动上滑后暂停跟随，滑回底部自动恢复 */
     private var logAutoScroll = true
 
-    /** 调试广播接收器（shell 可触发虚拟屏，不必点界面） */
-    private var debugReceiver: DebugReceiver? = null
 
     private val projectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -110,6 +108,7 @@ class MainActivity : AppCompatActivity(), LogBus.Listener, DebugHost {
             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
+        attachDebugHost()
         registerShizukuListeners()
         setupResolution()
         setupButtons()
@@ -613,21 +612,24 @@ class MainActivity : AppCompatActivity(), LogBus.Listener, DebugHost {
 
     override fun debugContext(): Context = this
 
-    private fun registerDebugReceiver() {
-        if (debugReceiver != null) return
-        val r = DebugReceiver()
-        debugReceiver = r
+    /**
+     * 调试广播改为 AndroidManifest 静态注册（见 AndroidManifest.xml 的
+     * <receiver android:name=".ui.DebugReceiver" android:exported="true">）。
+     *
+     * 原来用动态 registerReceiver 在 Android 13+ 会直接抛：
+     *   callerPackage:com.okgi.gi,action:{com.okgi.gi.DEBUG}:
+     *   One of RECEIVER_EXPORTED or RECEIVER_NOT_EXPORTED should be specified
+     * 导致接收器根本没注册成功，所有 am broadcast 都无人接收。
+     * 而且动态注册挂在 Activity 上，onPause 后收不到广播，无法在后台验证抓帧。
+     *
+     * 静态注册的 receiver 由系统在 App 进程启动时创建，这里只负责注入 host。
+     */
+    private fun attachDebugHost() {
         DebugReceiver.host = this
-        runCatching {
-            registerReceiver(r, android.content.IntentFilter(DebugReceiver.ACTION))
-            appendLog("调试广播已就绪：am broadcast -a com.okgi.gi.DEBUG --es cmd on|off|cap|info|tap")
-        }.onFailure { appendLog("调试广播注册失败: ${it.message}") }
+        appendLog("调试广播已就绪：am broadcast -a com.okgi.gi.DEBUG --es cmd on|off|cap|info|tap")
     }
 
-    private fun unregisterDebugReceiver() {
-        val r = debugReceiver ?: return
-        runCatching { unregisterReceiver(r) }
-        debugReceiver = null
+    private fun detachDebugHost() {
         DebugReceiver.host = null
     }
 
@@ -647,7 +649,6 @@ class MainActivity : AppCompatActivity(), LogBus.Listener, DebugHost {
     override fun onResume() {
         super.onResume()
         LogBus.addListener(this)
-        registerDebugReceiver()
         refreshState()
 
         // 切回前台：SurfaceView 的 Surface 可能是新建的，需要把虚拟屏渲染目标重挂回去。
@@ -667,13 +668,14 @@ class MainActivity : AppCompatActivity(), LogBus.Listener, DebugHost {
 
     override fun onPause() {
         LogBus.removeListener(this)
-        // 界面离开前台时保留 receiver 会让 on/off 指向已不可用的 Surface，
-        // 所以随 Activity 一起注销；回到前台会重新注册。
-        unregisterDebugReceiver()
+        // 注意：这里不能清 DebugReceiver.host。
+        // 静态注册的 receiver 在后台仍需通过 host 驱动虚拟屏，
+        // 只有 onDestroy（Activity 真正销毁）才断开。
         super.onPause()
     }
 
     override fun onDestroy() {
+        detachDebugHost()
         // 预览 SurfaceView 随 Activity 销毁，先把虚拟屏渲染目标切回内部缓冲
         runCatching { if (VirtualScreen.isReady()) VirtualScreen.detachSurface() }
         runCatching {

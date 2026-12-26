@@ -30,10 +30,10 @@
 
         <activity
             android:name=".ui.MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true"
             android:launchMode="singleTask"
-            android:screenOrientation="portrait"
-            android:configChanges="orientation|screenSize|keyboardHidden">
+            android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -44,6 +44,16 @@
             android:name=".ui.SettingsActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
+
+        <!-- 调试广播：静态注册，App 在后台也能响应 cap/info。
+             只在 shell/root（uid 2000/0）发起时生效，第三方应用发不进来也不会造成影响。 -->
+        <receiver
+            android:name=".ui.DebugReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.okgi.gi.DEBUG" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".core.AutomationService"
@@ -63,5 +73,4 @@
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
-
 </manifest>
