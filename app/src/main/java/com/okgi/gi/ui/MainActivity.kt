@@ -29,7 +29,7 @@ import com.okgi.gi.task.TaskRunner
 import com.okgi.gi.vision.TemplateLibrary
 import rikka.shizuku.Shizuku
 
-class MainActivity : AppCompatActivity(), LogBus.Listener, DebugReceiver.Host {
+class MainActivity : AppCompatActivity(), LogBus.Listener, DebugHost {
 
     private lateinit var binding: ActivityMainBinding
     private var device: DeviceController? = null
@@ -593,7 +593,7 @@ class MainActivity : AppCompatActivity(), LogBus.Listener, DebugReceiver.Host {
         LogBus.i("UI", msg)
     }
 
-    // ==================== DebugReceiver.Host ====================
+    // ==================== DebugHost ====================
 
     override fun debugStartVirtualScreen() {
         runOnUiThread {

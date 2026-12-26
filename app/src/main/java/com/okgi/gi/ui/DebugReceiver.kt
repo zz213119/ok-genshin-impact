@@ -22,21 +22,28 @@ import java.io.File
  * 不受 exported=false 限制：用 dynamically registered receiver 由 App 自己注册，
  * 只有 shell/root（同 uid 或 root）能发，普通第三方应用发不进来。
  */
+/**
+ * 由 MainActivity 实现的宿主接口。
+ *
+ * 必须放在类顶层，不能放进 companion object：
+ * 放进 companion 里会变成 DebugReceiver.Companion.Host，
+ * 外部写 DebugReceiver.Host 无法解析（Kotlin 不会穿透 companion 找嵌套类型）。
+ */
+interface DebugHost {
+    fun debugStartVirtualScreen()
+    fun debugCloseVirtualScreen()
+    fun debugContext(): Context
+}
+
 class DebugReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION = "com.okgi.gi.DEBUG"
         const val TAG = "OKGI/Debug"
 
-        /** 由 MainActivity 在 onResume 时注入，供 on/off 使用其 Surface 逻辑 */
+        /** 由 MainActivity 在 onResume 时注入 */
         @Volatile
-        var host: Host? = null
-
-        interface Host {
-            fun debugStartVirtualScreen()
-            fun debugCloseVirtualScreen()
-            fun debugContext(): Context
-        }
+        var host: DebugHost? = null
     }
 
     override fun onReceive(context: Context, intent: Intent) {
