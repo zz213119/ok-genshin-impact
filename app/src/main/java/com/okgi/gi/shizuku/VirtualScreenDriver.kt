@@ -31,6 +31,24 @@ class VirtualScreenDriver {
 
     private var virtualDisplay: VirtualDisplay? = null
     private var sink: ImageReader? = null
+
+    /**
+     * 第二个抓帧缓冲。
+     *
+     * 为什么需要两个：VirtualDisplay.setSurface() 挂上同一个 Surface 时，
+     * SurfaceFlinger 不认为"消费者换了"，不会立刻产出新帧，
+     * 于是 acquireLatestImage() 返回 null —— 表现就是 captureVirtual 无可用帧。
+     * 抓帧时在两个 reader 间交替挂载，每次都是"换了一个有效 Surface"，
+     * 系统才会重新渲染一帧。
+     */
+    private var sinkAlt: ImageReader? = null
+
+    /** 下次抓帧用备用 reader（交替） */
+    private var useAlt = false
+
+    /** 已抓到过帧，说明渲染链路是通的 */
+    @Volatile
+    private var everCaptured = false
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
     private val captureLock = Any()
@@ -81,6 +99,8 @@ class VirtualScreenDriver {
 
             val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
             sink = reader
+            // 备用缓冲，抓帧时交替使用（见 sinkAlt 注释）
+            sinkAlt = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
 
             // 隐藏常量直接用字面值（编译期不可见）：
             //   1<<6  SUPPORTS_TOUCH            触摸屏类型
@@ -159,59 +179,76 @@ class VirtualScreenDriver {
     /**
      * 抓一帧，写成 screencap 原始格式到 path。
      *
-     * 有预览 Surface 时：先把渲染目标切到 sink，读完立刻切回预览。
-     * 这是唯一会让画面"闪一下"的地方，所以只在真正需要帧时才做，
-     * 且用 acquireLatestImage 直接取最新帧，不做多轮盲等。
-     *
-     * @return 写入字节数，<=0 表示失败
+     * 有预览 Surface 时：把渲染目标切到「本次选中的 reader」读一帧，读完切回预览。
+     * 每次换另一个 reader，保证挂上的是不同 Surface，系统才会重新渲染。
      */
-    fun grabTo(path: String, timeoutMs: Long = 900): Long {
+    fun grabTo(path: String, timeoutMs: Long = 700): Long {
         val vd = virtualDisplay ?: return -1
-        val reader = sink ?: return -1
+        val r1 = sink ?: return -1
+        val r2 = sinkAlt
         val hd = handler ?: return -1
 
         synchronized(captureLock) {
             val preview = previewSurface?.takeIf { it.isValid }
             var switched = false
             try {
-                drain(reader)
+                // 交替选择 reader
+                var cap: ImageReader = if (useAlt && r2 != null) r2 else r1
+                useAlt = !useAlt
+
+                drain(cap)
                 if (preview != null) {
-                    vd.setSurface(reader.surface)
+                    vd.setSurface(cap.surface)
                     switched = true
                 }
 
                 var image: Image? = null
                 var attempt = 0
-                while (image == null && attempt < 3) {
+                while (image == null && attempt < 4) {
                     attempt++
+                    if (attempt > 1 && r2 != null) {
+                        // 换另一个 reader 再踢一次
+                        runCatching { cap.setOnImageAvailableListener(null, null) }
+                        cap = if (cap === r1) r2 else r1
+                        drain(cap)
+                        runCatching { vd.setSurface(cap.surface) }
+                    }
+
                     val latch = CountDownLatch(1)
                     runCatching {
-                        reader.setOnImageAvailableListener({ latch.countDown() }, hd)
+                        cap.setOnImageAvailableListener({ latch.countDown() }, hd)
                     }
                     runCatching { latch.await(timeoutMs, TimeUnit.MILLISECONDS) }
 
                     var cand: Image? = null
-                    runCatching { cand = reader.acquireLatestImage() }
+                    runCatching { cand = cap.acquireLatestImage() }
                     val img = cand
                     if (img == null) {
-                        runCatching { Thread.sleep(40) }
+                        runCatching { Thread.sleep(50) }
                         continue
                     }
-                    // 切换 Surface 后的首帧常见全黑，丢弃重试
-                    if (attempt < 3 && isBlank(img)) {
+                    // 切 Surface 后首帧常见全黑，丢弃重试；最后一轮不再挑
+                    if (attempt < 4 && isBlank(img)) {
                         runCatching { img.close() }
                         continue
                     }
                     image = img
                 }
 
-                if (image == null) return -1
+                if (image == null) {
+                    if (!everCaptured) {
+                        android.util.Log.w("OKGI/Capture", "抓帧失败：4 次尝试均无帧")
+                    }
+                    return -1
+                }
+                everCaptured = true
                 return try {
                     writeImage(image, path)
                 } finally {
                     runCatching { image.close() }
                 }
             } catch (t: Throwable) {
+                android.util.Log.w("OKGI/Capture", "抓帧异常: ${t.javaClass.simpleName} ${t.message}")
                 return -1
             } finally {
                 if (switched && preview != null && preview.isValid) {
@@ -309,6 +346,10 @@ class VirtualScreenDriver {
         previewSurface = null
         runCatching { sink?.close() }
         sink = null
+        runCatching { sinkAlt?.close() }
+        sinkAlt = null
+        useAlt = false
+        everCaptured = false
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
         runCatching { thread?.quitSafely() }

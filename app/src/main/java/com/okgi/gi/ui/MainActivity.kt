@@ -430,11 +430,37 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
     }
 
     /** 关闭虚拟屏：销毁虚拟屏，注入目标切回主屏，隐藏预览卡片 */
+    /**
+     * 关闭虚拟屏。
+     *
+     * 顺序很重要：先杀游戏，再销毁虚拟屏。
+     * 反过来的话，VirtualDisplay 先被 release，游戏的 Activity 失去输出 Surface，
+     * 系统会把它迁回主屏或直接崩，留下残留进程。
+     * 直接把游戏 force-stop 掉最干净 —— 虚拟屏一关，游戏也结束，不占内存和电量。
+     */
     private fun closeVirtualScreen() {
         appendLog("=== 关闭虚拟屏 ===")
         InputDispatcher.targetDisplayId = 0
+        val pkgs = device?.gamePackageList() ?: listOf(GiConfig.get().gamePackage)
+
         Thread({
+            // 1) 先杀掉虚拟屏里的游戏
+            for (pkg in pkgs) {
+                val alive = ShizukuBridge.shell("pidof $pkg").trim()
+                if (alive.isEmpty()) continue
+                ShizukuBridge.shell("am force-stop $pkg")
+                var waited = 0
+                while (waited < 3000) {
+                    if (ShizukuBridge.shell("pidof $pkg").trim().isEmpty()) break
+                    Thread.sleep(150)
+                    waited += 150
+                }
+                appendLog("  已停止 $pkg")
+            }
+
+            // 2) 再销毁虚拟屏
             VirtualScreen.destroy()
+
             val (sw, sh) = mainScreenSize()
             InputDispatcher.screenWidth = sw
             InputDispatcher.screenHeight = sh
@@ -444,7 +470,7 @@ class MainActivity : AppCompatActivity(), LogBus.Listener {
                 binding.tvPreviewTitle.text = "游戏画面"
                 refreshState()
             }
-            appendLog("  已关闭，注入目标切回主屏 ${sw}x$sh")
+            appendLog("  虚拟屏已销毁，注入目标切回主屏 ${sw}x$sh")
         }, "okgi-vscreen-close").start()
     }
 
